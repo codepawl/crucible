@@ -1,14 +1,16 @@
+import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // What the WebGPU Glaze renderer can draw (#4357). The check is an allowlist: a renderer option, material field, part
 // field or frame field that is not named here sends the scene to WebGL2 with a reason, so `auto` never drops an effect
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
-import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
+import { isWebGpuGlass, webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
 import { lightMapRefusal } from './glaze-webgpu-light-map.js';
 import { vertexColorRefusal } from './glaze-webgpu-vertex-colors.js';
+import { webGpuTranslucentRefusals, webGpuTranslucentSceneRefusals } from './glaze-webgpu-translucent.js';
 import { webGpuSubsurfaceOptionRefusals } from './glaze-webgpu-subsurface.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -25,8 +27,8 @@ function refuse(reason, neutral = isOff) {
 // A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
 const TEXTURE_MAP = Object.freeze({
   reason: 'this texture map requires WebGL2 (#4360)',
-  neutral: value => isEmpty(value) || materialMapRefusal(value) === null,
-  describe: value => materialMapRefusal(value),
+  neutral: (value, maxAnisotropy, secondUv) => materialMapRefusal(value, maxAnisotropy, secondUv) === null,
+  describe: materialMapRefusal,
 });
 
 // A reflection probe is drawn when it is a well formed environment map the prefilter can read (#4363); anything else stays on WebGL2.
@@ -55,7 +57,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   viewTransform: DRAWN,
   pixelRatio: DRAWN,
   gpuTimestamps: DRAWN,
-  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4359)', value => isEmpty(value) || value === 1 || value === 4),
+  samples: refuse('MSAA sample counts other than 1 and 4 require WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
   batching: IGNORED,
   memoryBudgetMiB: IGNORED,
   maximumMemoryBudgetMiB: IGNORED,
@@ -64,20 +66,20 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   fogSkyVisibility: IGNORED,
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
-  denseSamples: refuse('denseSamples (dense-scene sample cap) requires WebGL2 (#4359)', isEmpty),
-  maxAnisotropy: refuse('maxAnisotropy requires WebGL2 (WebGPU uses one fixed sampler) (#4359)', isEmpty),
-  lodPixelError: refuse('lodPixelError other than 1 requires WebGL2 (#4359)', value => isEmpty(value) || value === 1),
+  denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
+  maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
+  lodPixelError: DRAWN,
   depth: refuse('depth target readback requires WebGL2 (#4361)'),
-  transparent: refuse('transparent canvas grading requires WebGL2 (#4361)'),
-  benchmark: refuse('benchmark mode requires WebGL2 (#4359)'),
+  transparent: DRAWN,
+  benchmark: refuse('benchmark mode requires WebGL2 (#4571)'),
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
   shadowCascades: DRAWN,
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
   clipPlanes: DRAWN,
-  shading: refuse('shading modes other than "full" require WebGL2 (#4359)', value => isEmpty(value) || value === 'full'),
+  shading: refuse('shading modes other than "full" require WebGL2 (#4571)', value => isEmpty(value) || value === 'full'),
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   resolveCoplanar: refuse('resolveCoplanar requires WebGL2 (#4361)'),
-  reversedDepth: refuse('reversedDepth requires WebGL2 (#4359)', value => isEmpty(value) || value === 'auto' || value === false),
+  reversedDepth: refuse('reversedDepth requires WebGL2 (#4571)', value => isEmpty(value) || value === 'auto' || value === false),
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
   // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
@@ -92,15 +94,17 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   roughness: DRAWN,
   opacity: DRAWN,
   alphaCutoff: DRAWN,
-  alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask or blend (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor, unlit and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'water'].includes(value)),
+  // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
+  alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
   label: IGNORED,
   userData: IGNORED,
   extras: IGNORED,
-  specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4359)', value => isEmpty(value) || value === 1),
+  specular: DRAWN,
+  specularColor: DRAWN,
   baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
   map: TEXTURE_MAP,
   normalMap: TEXTURE_MAP,
@@ -124,7 +128,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   sheenColor: DRAWN,
   sheenRoughness: DRAWN,
   snippet: refuse('material snippets require WebGL2 (#4363)'),
-  opacityBias: refuse('opacityBias requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  opacityBias: DRAWN,
   aov: refuse('aov requires WebGL2 (#4363)'),
   aovMap: refuse('aovMap requires WebGL2 (#4360)'),
   // Box mapping projects the colour, normal, metallic-roughness and emissive maps along the object axes (#4360).
@@ -134,7 +138,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   // src/material-patterns.js) and box mapping, and each of those is checked on its own.
   pattern: IGNORED,
   contactFoam: refuse('contact foam needs the blended water WebGPU does not draw yet (#4364)'),
-  depthTest: refuse('depthTest requires WebGL2 (#4363)', value => isEmpty(value) || value === true),
+  depthTest: refuse('depthTest must be true or false (#4363)', value => isEmpty(value) || typeof value === 'boolean'),
   detailNormalMap: DRAWN,
   detailNormalScale: DRAWN,
   detailRoughnessStrength: DRAWN,
@@ -148,7 +152,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   waterPreset: DRAWN,
   absorption: DRAWN,
   turbidity: DRAWN,
-  caustics: refuse('water caustics require WebGL2 (#4364)'),
+  caustics: DRAWN,
   // Parallax relief (src/glaze-webgpu-height-map.js): checkPart refuses the combinations WebGL2 throws on.
   heightMap: DRAWN,
   heightScale: DRAWN,
@@ -162,8 +166,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   lightMapScale: DRAWN,
   // Light linking (src/glaze-webgpu-light-links.js): the lit shader tests the mask bit of the sun and of every point, spot and area light.
   lightMask: DRAWN,
-  moss: refuse('moss cover requires WebGL2 (#4363)'),
-  mossColor: refuse('moss cover requires WebGL2 (#4363)'),
+  moss: DRAWN,
+  mossColor: DRAWN,
   normalScale: DRAWN,
   occlusionStrength: DRAWN,
   retro: refuse('retro shading requires WebGL2 (#4363)'),
@@ -190,6 +194,8 @@ export const WEBGPU_PART_RULES = Object.freeze({
   morph: DRAWN,
   skin: DRAWN,
   opacityScale: DRAWN,
+  // Placement owner for picking, overlays and exports. Both backends draw the same part regardless of its owner.
+  group: IGNORED,
   visible: DRAWN,
   visibility: DRAWN,
   name: IGNORED,
@@ -206,10 +212,10 @@ export const WEBGPU_PART_RULES = Object.freeze({
   shadowOnly: DRAWN,
 });
 
-// Depth of field (src/glaze-webgpu-depth-of-field.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
+// Depth of field (src/glaze-webgpu-depth-of-field.js), camera motion blur (src/glaze-webgpu-motion-blur.js), ambient occlusion (src/glaze-webgpu-ambient-occlusion.js), bloom, saturation, contrast, temperature, vignette, grain and dither are drawn by the WebGPU post chain (#4361); the rest of
 // the effects are refused unless they hold their neutral value. A drawn effect needs an hdr renderer (the post pass reads the HDR target).
 const EFFECT_RULES = Object.freeze({
-  bloom: refuse('bloom.keepHue requires WebGL2 (#4361)', bloom => isEmpty(bloom) || !bloom.keepHue),
+  bloom: DRAWN,
   ambientOcclusion: DRAWN,
   ambientOcclusionRadius: DRAWN,
   vignette: DRAWN,
@@ -218,7 +224,8 @@ const EFFECT_RULES = Object.freeze({
   saturation: DRAWN,
   contrast: DRAWN,
   temperature: DRAWN,
-  motionBlur: refuse('motion blur requires WebGL2 (#4361)', blur => isEmpty(blur) || (!(blur.shutter > 0) && !(blur.objects > 0))),
+  // The camera blur (shutter, with frame.previousCamera) is drawn. The per-object blur reads the object ID pass and the parts' motion, which need render passes.
+  motionBlur: refuse('object motion blur (motionBlur.objects) requires WebGL2 (#4364)', blur => isEmpty(blur) || !(blur.objects > 0)),
   depthOfField: DRAWN,
   dither: DRAWN,
   // Callers copy effects.exposure to frame.exposure, which both renderers draw; the copy inside effects is not read.
@@ -236,6 +243,7 @@ const POST_PASS_EFFECTS = Object.freeze({
   temperature: value => value !== undefined && value !== 0,
   dither: value => value === true,
   depthOfField: blur => blur?.blur > 0,
+  motionBlur: blur => blur?.shutter > 0,
   autoExposure: value => value !== undefined,
   ambientOcclusion: value => value > 0,
 });
@@ -274,20 +282,24 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   orthoScale: DRAWN,
   exposure: DRAWN,
   time: DRAWN,
+  // The camera at the start of the shutter interval, which the motion blur pass compares with.
+  previousCamera: DRAWN,
+  // The parts' motion for the object blur, which reads the object ID pass.
+  objectMotion: refuse('object motion blur requires WebGL2 (#4364)', isEmpty),
   environment: DRAWN,
   effects: DRAWN,
   // render() draws no pass into the canvas, objectId included: read ids with await renderer.readObjectIds(frame) instead.
   pass: refuse('render passes require WebGL2; read object ids with await renderer.readObjectIds(frame) (#4364)', isEmpty),
   passDepthRange: refuse('render passes require WebGL2 (#4364)', isEmpty),
   emissionMaskPass: refuse('render passes require WebGL2 (#4364)'),
-  fade: refuse('fade requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
+  fade: DRAWN,
   wind: refuse('wind requires WebGL2 (#4363)', isEmpty),
   loop: refuse('seamless loops require WebGL2 (#4363)', isEmpty),
   reflectionTarget: refuse('water reflection targets require WebGL2 (#4364)', isEmpty),
   outputFramebuffer: refuse('output framebuffers require WebGL2 (#4364)', isEmpty),
   linearOutput: refuse('linear output requires WebGL2 (#4361)'),
-  monochrome: refuse('monochrome requires WebGL2 (#4361)', value => isEmpty(value) || value === 0),
-  cinematic: refuse('cinematic grade requires WebGL2 (#4361)'),
+  monochrome: DRAWN,
+  cinematic: DRAWN,
   armorColor: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   armorSurface: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
   inspection: refuse('inspection shading requires WebGL2 (#4363)'),
@@ -302,7 +314,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   focusDistance: IGNORED,
   volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
   // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
-  flatBackground: refuse('a flat stage background colour requires WebGL2 (#4361)', isEmpty),
+  flatBackground: DRAWN,
   explosionProgress: refuse('explosion progress requires WebGL2 (#4363)', value => isEmpty(value) || value === 1),
   assemblyAmount: refuse('assembly animation requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
 });
@@ -329,10 +341,12 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   skyBottom: DRAWN,
   fogColor: DRAWN,
   fogDensity: DRAWN,
+  fogStart: DRAWN,
+  fogUnlit: DRAWN,
   sunAngularRadius: DRAWN,
-  // The lights draw. A shadow (castShadow) needs the local shadow atlas and an ies profile needs the profile table, and WebGPU has neither yet.
+  // Only spots and area lights have an emission axis for an IES profile. Local shadows need the WebGL2 atlas.
   pointLights: refuse('point lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
-  spotLights: refuse('spot lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  spotLights: refuse('spot lights with castShadow or an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   viewTransform: DRAWN,
   setup: IGNORED,
   hdri: IGNORED,
@@ -349,7 +363,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   lines: IGNORED,
   clay: IGNORED,
   wind: IGNORED,
-  rain: IGNORED,
+  // Rain draws its streaks and splashes in the WebGL2 blend pass and wets the ground through rain.wetness (src/rain.js).
+  rain: refuse('rain (streaks, splashes and the wet ground it makes) requires WebGL2 (#4363)'),
   referenceImages: IGNORED,
   // Title type and a catalog image painted on a 2D canvas and laid over the frame by the WebGL2 frame compositor (#4379).
   frameOverlay: refuse('the frame overlay (title type and image) requires WebGL2 (#4361)', isEmpty),
@@ -360,24 +375,25 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
-  // The rectangle lights draw. Their soft shadow (castShadow) and their IES profile need the local shadow atlas and the profile table.
-  areaLights: refuse('area lights with castShadow or an ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(light => light?.castShadow !== true && light?.ies === undefined)),
+  areaLights: refuse('area lights with castShadow or an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
   // The agent scene turns keyAffects and each light's `affects` into material.lightMask before the renderer sees the parts; WebGL2 reads no more.
   keyAffects: IGNORED,
-  wetness: refuse('wet surfaces (environment.wetness) require WebGL2 (#4363)', value => isEmpty(value) || value === 0),
-  puddles: refuse('puddles require WebGL2 (#4363)', isEmpty),
+  // Wet ground draws on WebGPU (src/glaze-webgpu-wetness-wgsl.js). Standing water stays on WebGL2: it mirrors the scene through the
+  // planar wet mirror (src/water-reflection.js), which WebGPU does not draw.
+  wetness: DRAWN,
+  puddles: refuse('puddles (standing water that mirrors the scene) require WebGL2 (#4363)', isEmpty),
 });
 
-function checkFields(subject, rules, kind, reasons, label) {
+function checkFields(subject, rules, kind, reasons, label, maxAnisotropy, secondUv) {
   if (!subject || typeof subject !== 'object') return;
   for (const [name, value] of Object.entries(subject)) {
     const rule = rules[name];
     if (rule === undefined) {
-      if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4359)`);
-    } else if (rule.reason && !rule.neutral(value)) {
-      reasons.push(rule.describe?.(value) ?? rule.reason);
+      if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4350)`);
+    } else if (rule.reason && !rule.neutral(value, maxAnisotropy, secondUv)) {
+      reasons.push(rule.describe?.(value, maxAnisotropy, secondUv) ?? rule.reason);
     }
   }
 }
@@ -386,28 +402,52 @@ function checkEnvironment(environment, reasons) {
   checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
 }
 
-// A normal map on geometry that carries glTF tangents uses the supplied tangent frame on both backends (src/glaze-webgpu-tangents.js).
-// A detail normal map on such geometry stays on WebGL2: its fragment shader calls the detail blend before declaring it.
-function hasSuppliedTangents(part) {
-  return [part.geometry, ...(part.lods ?? []).map(level => level?.geometry)].some(geometry => Boolean(geometry?.tangents));
+function hasSecondUv(geometry) {
+  return Boolean(geometry?.lightUvs?.length) && geometry.lightUvs.length === geometry.positions?.length / 3 * 2;
 }
 
-function checkPart(part, reasons) {
-  if (part?.material?.detailNormalMap && hasSuppliedTangents(part)) reasons.push('a detail normal map on geometry with glTF tangents requires WebGL2 (#4360)');
+// Water uses the same vertex slot for sky visibility. Parallax shifts UV0 only.
+function canReadSecondUv(part) {
+  const material = part?.material;
+  if (material?.tag === 'water' || material?.heightMap || material?.boxMapScale) return false;
+  if (part?.shadowLods && material?.map?.uvChannel === 1) return false;
+  return hasSecondUv(part?.geometry) && !part.lods?.some(level => !hasSecondUv(level?.geometry));
+}
+
+function groundDetailRefusal(material) {
+  if (!material) return null;
+  const { tag, moss, mossColor } = material;
+  if (moss !== undefined && !(Number.isFinite(moss) && moss >= 0 && moss <= 1)) {
+    return 'moss needs an amount from zero to one';
+  }
+  if (mossColor !== undefined && !(Array.isArray(mossColor) && mossColor.length === 3 && mossColor.every(Number.isFinite))) {
+    return 'mossColor needs three finite RGB numbers';
+  }
+  if (tag === 'terrain' && (material.normalMap || material.metallicRoughnessMap || material.occlusionMap || material.emissiveMap)) {
+    return 'terrain accepts only a base map among the PBR texture maps';
+  }
+  if (isWebGpuGlass(material) && (tag === 'terrain' || moss > 0)) return 'terrain or moss with transmission needs the glass shader to support ground detail';
+  if (moss > 0 && ['floor', 'terrain', 'water'].includes(tag)) return 'moss needs a standard PBR material';
+  return null;
+}
+
+function checkPart(part, reasons, maxAnisotropy) {
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
-  const heightReason = heightParallaxRefusal(part?.material);
+  const groundReason = groundDetailRefusal(part?.material);
+  if (groundReason) reasons.push(`${groundReason} (#4363)`);
+  const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy);
   if (heightReason) reasons.push(heightReason);
-  const detailReason = detailNormalRefusal(part?.material);
+  const detailReason = detailNormalRefusal(part?.material, maxAnisotropy);
   if (detailReason) reasons.push(detailReason);
-  const lightMapReason = lightMapRefusal(part);
+  const lightMapReason = lightMapRefusal(part, maxAnisotropy);
   if (lightMapReason) reasons.push(lightMapReason);
   const vertexColorReason = vertexColorRefusal(part);
   if (vertexColorReason) reasons.push(vertexColorReason);
-  reasons.push(...webGpuGlassRefusals(part));
+  reasons.push(...webGpuGlassRefusals(part), ...webGpuTranslucentRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
-  checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field');
+  checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
 }
 
 function verdict(reasons) {
@@ -422,10 +462,11 @@ function verdict(reasons) {
 export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!Array.isArray(parts)) return verdict(['parts must be an array']);
   const reasons = [];
+  if (options?.transparent && !options.hdr) reasons.push('transparent canvas grading requires hdr: true on WebGPU (#4361)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}));
-  for (const part of parts) checkPart(part, reasons);
+  reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}), ...webGpuTranslucentSceneRefusals(parts));
+  for (const part of parts) checkPart(part, reasons, options?.maxAnisotropy);
   reasons.push(...webGpuSubsurfaceOptionRefusals(parts, options ?? {}));
   return verdict(reasons);
 }
@@ -438,6 +479,9 @@ export function supportsWebGpuGlazeFrame(frame, options = {}) {
   if (!frame || typeof frame !== 'object') return verdict(['frame must be an object']);
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
+  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic)) {
+    reasons.push('fade, monochrome and cinematic use the WebGPU post pass, which needs hdr: true (#4361)');
+  }
   checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);
   return verdict(reasons);

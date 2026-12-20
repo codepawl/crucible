@@ -4,6 +4,8 @@ import { mat4 } from 'gl-matrix';
 import { extractFrustumPlanes } from './render-culling.js';
 import { isLiveGeometry, isReindexedGeometry } from './live-geometry.js';
 
+export { installInstanceOcclusion } from './render-occlusion.js';
+
 export const DEFAULT_MESHLET_MINIMUM_TRIANGLES = 4096;
 export const DEFAULT_MAX_MESHLET_VERTICES = 64;
 export const DEFAULT_MAX_MESHLET_TRIANGLES = 124;
@@ -525,9 +527,10 @@ fn cullClusters(@builtin(global_invocation_id) globalId: vec3<u32>) {
  * Allocates WebGPU buffers and a `@compute` pipeline that writes one `DrawIndexedIndirect` record per cluster.
  * Call `cull(encoder, { planes, eye, modelMatrix, ... })` before a render pass reads `indirectBuffer`.
  */
-export function createWebGpuMeshletCuller(device, meshlets) {
+export function createWebGpuMeshletCuller(target, meshlets) {
+  const device = target?.backend === 'webgpu' ? target.gpuDevice : target;
   if (!device || typeof device.createComputePipeline !== 'function' || typeof device.createBuffer !== 'function') {
-    throw new TypeError('createWebGpuMeshletCuller expects a WebGPU GPUDevice.');
+    throw new TypeError('createWebGpuMeshletCuller expects a GPUDevice or a WebGPU handle from acquireDevice.');
   }
   if (!meshlets || !Number.isInteger(meshlets.meshletCount) || meshlets.meshletCount < 1) {
     throw new TypeError('createWebGpuMeshletCuller expects non-empty meshlets from buildGeometryMeshlets.');

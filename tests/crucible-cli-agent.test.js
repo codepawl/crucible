@@ -8,13 +8,11 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   DEFAULT_MAX_TOKENS,
-  MODEL_ALIASES,
   OMITTED_IMAGE_PLACEHOLDER,
   describeToolStep,
   loadAgentSessionFile,
   parseAgentArguments,
   pruneOlderImagesInMessages,
-  resolveModelId,
   runAgentCommand,
 } from '../bin/crucible-agent.mjs';
 import {
@@ -23,11 +21,6 @@ import {
   resolveAgentToolSelection,
 } from '../bin/crucible-mcp-client.mjs';
 import { addProviderProfile } from '../bin/crucible-ai-providers.mjs';
-import { ACCOUNTS_WEB_URL } from '../bin/crucible-auth.mjs';
-
-function extractHttpsUrls(text) {
-  return (text.match(/https:\/\/[^\s)]+/g) ?? []).map(rawUrl => new URL(rawUrl.replace(/[.,;)]+$/, '')));
-}
 
 async function createTempDirectory(prefix) {
   return mkdtemp(join(tmpdir(), prefix));
@@ -158,7 +151,7 @@ process.stdin.on('data', chunk => {
   return scriptPath;
 }
 
-async function startMockAgentProxy(handler, { usageCredits = 242 } = {}) {
+async function startMockProvider(handler) {
   const capturedRequests = [];
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
@@ -174,18 +167,13 @@ async function startMockAgentProxy(handler, { usageCredits = 242 } = {}) {
       response.end(JSON.stringify(reply.body));
       return;
     }
-    if (requestUrl.pathname === '/v1/usage') {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ creditsRemaining: usageCredits }));
-      return;
-    }
     response.writeHead(404);
     response.end('Not found');
   });
   await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
   const address = server.address();
   return {
-    proxyUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
     capturedRequests,
     async close() {
       server.closeAllConnections?.();
@@ -194,15 +182,11 @@ async function startMockAgentProxy(handler, { usageCredits = 242 } = {}) {
   };
 }
 
-test('parseAgentArguments resolves model aliases, defaults, and rejects invalid flags', () => {
-  assert.equal(resolveModelId(), MODEL_ALIASES.haiku);
-  assert.equal(resolveModelId('sonnet'), 'claude-sonnet-5-5');
-  assert.equal(resolveModelId('opus'), 'claude-opus-5-5');
-  assert.equal(resolveModelId('claude-custom-model'), 'claude-custom-model');
-
+test('parseAgentArguments preserves provider model IDs, applies defaults and rejects invalid flags', () => {
+  assert.throws(() => parseAgentArguments(['Build a lamp', '--model', '   ']), /model/);
   const parsed = parseAgentArguments(['Build a lamp', '--model', 'sonnet', '--max-turns', '12', '--backend', 'cpu', '--json', '--quiet']);
   assert.equal(parsed.prompt, 'Build a lamp');
-  assert.equal(parsed.modelId, 'claude-sonnet-5-5');
+  assert.equal(parsed.model, 'sonnet');
   assert.equal(parsed.maxTurns, 12);
   assert.equal(parsed.backend, 'cpu');
   assert.equal(parsed.json, true);
@@ -243,34 +227,34 @@ test('deferred discovery changes the next provider request without exposing a di
   const folder = await createTempDirectory('crucible-deferred-');
   context.after(() => rm(folder, { recursive: true, force: true }));
   const mockPath = await writeMockMcpServer(folder);
-  const proxy = await startMockAgentProxy(index => {
+  const provider = await startMockProvider(index => {
     const content = index === 2
       ? [{ type: 'text', text: 'Ready.' }]
       : [{ type: 'tool_use', id: `load_${index}`, name: 'load_tools',
         input: { names: [index === 0 ? 'scene_render_submit' : 'mesh_edit'] } }];
     return { body: { id: `msg_${index}`, role: 'assistant', content, stop_reason: index === 2 ? 'end_turn' : 'tool_use' } };
   });
-  context.after(() => proxy.close());
+  context.after(() => provider.close());
   const code = await runAgentCommand(['Compare views', '--defer-tools', '--quiet', '--out', join(folder, 'test.cru')], {
-    environment: { CRUCIBLE_AGENT_TOKEN: 'test-token', CRUCIBLE_AGENT_PROXY: proxy.proxyUrl },
+    environment: { ANTHROPIC_API_KEY: 'test-provider-key', CRUCIBLE_AI_PROVIDER: 'anthropic', CRUCIBLE_AI_BASE_URL: provider.baseUrl },
     mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockPath] },
   });
   assert.equal(code, 0);
-  const requests = proxy.capturedRequests.map(request => request.body);
+  const requests = provider.capturedRequests.map(request => request.body);
   assert.deepEqual(requests.map(request => request.tools.some(tool => tool.name === 'mesh_edit')), [false, false, true]);
   assert.equal(requests[1].messages.at(-1).content[0].is_error, true);
   assert.ok(requests.every(request => request.tools.every(tool => tool.name !== 'scene_render_submit')));
 });
 
-test('crucible agent sends no system field, handles image tool results, and atomically writes --out after mutations', async () => {
+test('crucible agent sends the provider system prompt, handles image tool results, and atomically writes --out after mutations', async () => {
   const temporaryDirectory = await createTempDirectory('crucible-agent-loop-');
   const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
   const outPath = join(temporaryDirectory, 'out-scene.json');
 
-  const proxy = await startMockAgentProxy((callIndex, body) => {
-    assert.equal('system' in body, false, 'request body must NEVER include a system field');
+  const provider = await startMockProvider((callIndex, body) => {
+    assert.match(body.system, /scene authoring agent/);
     assert.equal(body.max_tokens, DEFAULT_MAX_TOKENS);
-    assert.deepEqual(body.cache_control, { type: 'ephemeral' });
+    assert.equal(body.model, 'claude-sonnet-5-5');
 
     if (callIndex === 0) {
       return {
@@ -343,8 +327,9 @@ test('crucible agent sends no system field, handles image tool results, and atom
 
   try {
     const environment = {
-      CRUCIBLE_AGENT_TOKEN: 'test-bearer-token',
-      CRUCIBLE_AGENT_PROXY: proxy.proxyUrl,
+      ANTHROPIC_API_KEY: 'test-provider-key',
+      CRUCIBLE_AI_PROVIDER: 'anthropic',
+      CRUCIBLE_AI_BASE_URL: provider.baseUrl,
     };
     const stdoutLines = [];
     const stderrLines = [];
@@ -362,15 +347,13 @@ test('crucible agent sends no system field, handles image tool results, and atom
     );
 
     assert.equal(exitCode, 0);
-    assert.equal(proxy.capturedRequests.length, 3);
-    assert.equal(proxy.capturedRequests[0].headers.authorization, 'Bearer test-bearer-token');
-    assert.match(proxy.capturedRequests[0].headers['x-crucible-run-id'], /^[0-9a-f-]{36}$/i);
+    assert.equal(provider.capturedRequests.length, 3);
+    assert.equal(provider.capturedRequests[0].headers['x-api-key'], 'test-provider-key');
 
     const summary = JSON.parse(stdoutLines[0]);
     assert.equal(summary.ok, true);
     assert.equal(summary.recipeUpdated, true);
     assert.equal(summary.turns, 3);
-    assert.equal(summary.creditsRemaining, 242);
     assert.equal(summary.text, 'Created the mug scene with a handle.');
 
     const writtenRecipe = JSON.parse(await readFile(outPath, 'utf8'));
@@ -378,7 +361,7 @@ test('crucible agent sends no system field, handles image tool results, and atom
     const remainingFiles = await readdir(temporaryDirectory);
     assert.equal(remainingFiles.some(fileName => fileName.endsWith('.tmp')), false);
   } finally {
-    await proxy.close();
+    await provider.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
@@ -388,7 +371,7 @@ test('a repeated snapshot after status returns its completed job instead of subm
   context.after(() => rm(folder, { recursive: true, force: true }));
   const mockPath = await writeMockMcpServer(folder);
   const settings = { width: 128, height: 128, kind: 'image' };
-  const proxy = await startMockAgentProxy(index => {
+  const provider = await startMockProvider(index => {
     const content = index === 0 ? [
       { type: 'tool_use', id: 'a', name: 'scene_render_submit', input: { expectedRevision: 1, settings } },
       { type: 'tool_use', id: 'b', name: 'scene_render_status', input: { jobId: 'job-a' } },
@@ -397,13 +380,13 @@ test('a repeated snapshot after status returns its completed job instead of subm
     ] : [{ type: 'text', text: 'Done.' }];
     return { body: { id: 'msg_' + index, role: 'assistant', content, stop_reason: index ? 'end_turn' : 'tool_use' } };
   });
-  context.after(() => proxy.close());
+  context.after(() => provider.close());
   const code = await runAgentCommand(['Export', '--tools', 'full', '--quiet', '--out', join(folder, 'test.cru')], {
-    environment: { CRUCIBLE_AGENT_TOKEN: 'test-token', CRUCIBLE_AGENT_PROXY: proxy.proxyUrl },
+    environment: { ANTHROPIC_API_KEY: 'test-provider-key', CRUCIBLE_AI_PROVIDER: 'anthropic', CRUCIBLE_AI_BASE_URL: provider.baseUrl },
     mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockPath] },
   });
   assert.equal(code, 0);
-  const results = proxy.capturedRequests[1].body.messages.at(-1).content;
+  const results = provider.capturedRequests[1].body.messages.at(-1).content;
   assert.deepEqual(results.map(item => item.is_error), [false, false, true, false]);
   const hint = JSON.parse(results[2].content[0].text);
   assert.equal(hint.jobId, 'job-a');
@@ -422,7 +405,7 @@ test('crucible agent opens --scene with opening digest and blocks 3 identical to
     nodes: [{ id: 'table', geometry: 'box', material: 'wood' }],
   }), 'utf8');
 
-  const proxy = await startMockAgentProxy((callIndex, body) => {
+  const provider = await startMockProvider((callIndex, body) => {
     if (callIndex === 0) {
       assert.match(body.messages[0].content, /Opened scene from/);
       assert.match(body.messages[0].content, /Node IDs: table/);
@@ -458,7 +441,7 @@ test('crucible agent opens --scene with opening digest and blocks 3 identical to
     const exitCode = await runAgentCommand(
       ['Inspect table', '--scene', scenePath, '--quiet'],
       {
-        environment: { CRUCIBLE_AGENT_TOKEN: 'ci-token', CRUCIBLE_AGENT_PROXY: proxy.proxyUrl },
+        environment: { ANTHROPIC_API_KEY: 'ci-token', CRUCIBLE_AI_PROVIDER: 'anthropic', CRUCIBLE_AI_BASE_URL: provider.baseUrl },
         log: () => {},
         error: () => {},
         mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
@@ -466,56 +449,25 @@ test('crucible agent opens --scene with opening digest and blocks 3 identical to
     );
     assert.equal(exitCode, 0);
   } finally {
-    await proxy.close();
+    await provider.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
 
-test('crucible agent prints actionable signed-out and HTTP 402 messages and honors CRUCIBLE_NO_PROMO', async () => {
-  const temporaryDirectory = await createTempDirectory('crucible-agent-errors-');
-  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
-
-  const signedOutErrors = [];
-  const signedOutCode = await runAgentCommand(['Make a box'], {
-    environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory },
-    log: () => {},
-    error: line => signedOutErrors.push(line),
-    mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
-  });
-  assert.equal(signedOutCode, 1);
-  assert.ok(signedOutErrors[0].includes('crucible auth login'));
-  assert.ok(signedOutErrors[0].includes('250 free credits, no card needed'));
-  assert.ok(extractHttpsUrls(signedOutErrors[0]).some(parsedUrl => parsedUrl.origin === ACCOUNTS_WEB_URL && parsedUrl.pathname === '/'));
-  assert.ok(signedOutErrors[0].includes('crucible-mcp'));
-
-  const noPromoErrors = [];
-  await runAgentCommand(['Make a box'], {
-    environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory, CRUCIBLE_NO_PROMO: '1' },
-    log: () => {},
-    error: line => noPromoErrors.push(line),
-    mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
-  });
-  assert.equal(noPromoErrors[0].includes('250 free credits'), false);
-
-  const proxy402 = await startMockAgentProxy(() => ({
-    status: 402,
-    body: { error: { message: 'Out of credits' } },
-  }));
+test('without a provider the agent asks for one before starting a server or sending a prompt', async () => {
+  const directory = await createTempDirectory('crucible-agent-provider-');
   try {
-    const creditsErrors = [];
-    const creditsCode = await runAgentCommand(['Make a box', '--quiet'], {
-      environment: { CRUCIBLE_AGENT_TOKEN: 'ci-token', CRUCIBLE_AGENT_PROXY: proxy402.proxyUrl },
-      log: () => {},
-      error: line => creditsErrors.push(line),
-      mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+    const errors = [];
+    const code = await runAgentCommand(['Make a box'], {
+      environment: { CRUCIBLE_CONFIG_DIR: directory, OPENAI_API_KEY: 'unused' },
+      error: line => errors.push(line),
+      createMcpClient: async () => assert.fail('unexpected server startup'),
+      fetchImplementation: async () => assert.fail('unexpected request'),
     });
-    assert.equal(creditsCode, 1);
-    assert.ok(creditsErrors[0].includes('HTTP 402'));
-    assert.ok(extractHttpsUrls(creditsErrors[0]).some(parsedUrl => parsedUrl.origin === ACCOUNTS_WEB_URL && parsedUrl.pathname === '/account'));
-    assert.ok(creditsErrors[0].includes('crucible-mcp'));
+    assert.equal(code, 1);
+    assert.match(errors[0], /--provider.*--base-url.*providers default/);
   } finally {
-    await proxy402.close();
-    await rm(temporaryDirectory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -530,8 +482,7 @@ test('crucible agent drives OpenAI-compatible router end-to-end with vision imag
     const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
     if (requestUrl.pathname === '/v1/usage') {
       usageCalled = true;
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ creditsRemaining: 999 }));
+      response.end('{}');
       return;
     }
     if (requestUrl.pathname === '/v1/chat/completions') {
@@ -658,7 +609,6 @@ test('crucible agent drives OpenAI-compatible router end-to-end with vision imag
     assert.equal(summary.provider, 'custom');
     assert.equal(summary.model, 'partner/builder-3d');
     assert.equal(summary.recipeUpdated, true);
-    assert.equal(summary.creditsRemaining, null);
     assert.deepEqual(summary.usage, {
       inputTokens: 400,
       outputTokens: 70,
@@ -997,7 +947,7 @@ test('crucible agent supports --prompt-file, image pruning, multi-turn --session
 
   let requestCount = 0;
   const seenImageCountsPerRequest = [];
-  const proxy = await startMockAgentProxy((callIndex, body) => {
+  const provider = await startMockProvider((callIndex, body) => {
     requestCount += 1;
     let imagesInRequest = 0;
     for (const message of body.messages) {
@@ -1110,8 +1060,9 @@ test('crucible agent supports --prompt-file, image pruning, multi-turn --session
   try {
     const environment = {
       CRUCIBLE_CONFIG_DIR: temporaryDirectory,
-      CRUCIBLE_AGENT_PROXY: proxy.proxyUrl,
-      CRUCIBLE_AGENT_TOKEN: 'agent-wave4-token',
+      CRUCIBLE_AI_PROVIDER: 'anthropic',
+      CRUCIBLE_AI_BASE_URL: provider.baseUrl,
+      ANTHROPIC_API_KEY: 'agent-wave4-token',
     };
 
     const stdoutTurn1 = [];
@@ -1177,7 +1128,7 @@ test('crucible agent supports --prompt-file, image pruning, multi-turn --session
     const summary2 = JSON.parse(stdoutTurn2[0]);
     assert.equal(summary2.text, 'Turn 2 added rim.');
 
-    const turn2FirstRequest = proxy.capturedRequests.at(-1).body;
+    const turn2FirstRequest = provider.capturedRequests.at(-1).body;
     assert.equal(turn2FirstRequest.messages.length > 2, true, 'turn 2 includes resumed conversation history');
     assert.match(
       JSON.stringify(turn2FirstRequest.messages.at(-1)),
@@ -1185,7 +1136,7 @@ test('crucible agent supports --prompt-file, image pruning, multi-turn --session
       'turn 2 reloads recipe automatically from session outPath and appends new prompt',
     );
   } finally {
-    await proxy.close();
+    await provider.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
@@ -1245,7 +1196,7 @@ test('describeToolStep and parseAgentArguments support --events, --no-stream, --
   assert.throws(() => parseAgentArguments(['Build lantern', '--max-tokens', '100']), /from 256 to 64000/);
 });
 
-test('crucible agent --events streams Studio parseAgentChatEvent-compatible NDJSON and supports AbortSignal cancellation', async () => {
+test('crucible agent --events streams NDJSON events and supports AbortSignal cancellation', async () => {
   const temporaryDirectory = await createTempDirectory('crucible-agent-events-');
   const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
   const outPath = join(temporaryDirectory, 'lantern.json');
@@ -1534,7 +1485,7 @@ test('crucible agent starts the scene server without model keys or the session t
     let serverEnvironment = null;
     writeFileSync(join(temporaryDirectory, 'providers.json'), JSON.stringify({
       version: 1,
-      defaultProvider: 'crucible',
+      defaultProvider: null,
       providers: { parked: { baseUrl: 'https://parked.example.test/v1', format: 'openai', apiKeyEnv: 'PARKED_API_KEY', defaultModel: 'm' } },
     }));
     const exitCode = await runAgentCommand(
@@ -1564,50 +1515,23 @@ test('crucible agent starts the scene server without model keys or the session t
   }
 });
 
-test('crucible agent refreshes an expired session while the scene server starts', async () => {
-  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-refresh-early-'));
+test('a scene server startup failure returns the error without making a model request', async () => {
+  const directory = await createTempDirectory('crucible-agent-startup-');
   try {
-    writeFileSync(join(temporaryDirectory, 'auth.json'), JSON.stringify({
-      version: 1,
-      issuer: 'https://accounts.codepawl.com/api/auth',
-      proxyUrl: 'https://agent.codepawl.com',
-      clientId: 'crucible-cli',
-      accessToken: 'expired-access-token',
-      refreshToken: 'refresh-token',
-      expiresAt: 1,
-    }));
-    const requestedUrls = [];
-    const fetchImplementation = async url => {
-      requestedUrls.push(String(url));
-      if (String(url).includes('/.well-known/')) {
-        return new Response(JSON.stringify({
-          issuer: 'https://accounts.codepawl.com/api/auth',
-          authorization_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/authorize',
-          token_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/token',
-        }), { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-      return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'next-refresh-token', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
-    };
-    let urlsSeenWhileServerStarted = null;
-    const exitCode = await runAgentCommand(
-      ['Make a cube', '--out', join(temporaryDirectory, 'out.json')],
-      {
-        environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory },
-        fetchImplementation,
-        log: () => {},
-        error: () => {},
-        createMcpClient: async () => {
-          await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
-          urlsSeenWhileServerStarted = [...requestedUrls];
-          throw new Error('stop before any model request');
-        },
-      },
-    );
-    assert.equal(exitCode, 1);
-    assert.ok(urlsSeenWhileServerStarted.some(url => url.endsWith('/oauth2/token')), `the refresh ran beside the server start: ${urlsSeenWhileServerStarted.join(', ')}`);
-    assert.equal(urlsSeenWhileServerStarted.some(url => new URL(url).hostname === 'agent.codepawl.com'), false, 'no model request yet');
+    const errors = [];
+    const requests = [];
+    const code = await runAgentCommand(['Make a cube', '--provider', 'ollama', '--out', join(directory, 'scene.cru')], {
+      environment: { CRUCIBLE_CONFIG_DIR: directory },
+      error: line => errors.push(line),
+      createMcpClient: async () => { throw new Error('scene server failed to start'); },
+      fetchImplementation: async url => requests.push(url),
+    });
+    assert.equal(code, 1);
+    assert.match(errors[0], /scene server failed to start/);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(await readdir(directory), []);
   } finally {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

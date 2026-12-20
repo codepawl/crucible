@@ -59,12 +59,13 @@ test('only a scene with glass loads the glass pass, and a renderer without it re
   assert.throws(() => requireWebGpuGlassModule([glassPart()], null), /need the glass module/);
 });
 
-test('glass needs hdr and multisampling, and other materials keep ior 1.5 and no thickness', () => {
+test('glass needs hdr and multisampling, and other materials accept a custom ior but no thickness', () => {
   assert.match(supportsWebGpuGlazeScene([glassPart()]).reason, /hdr: true/);
+  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, denseSamples: 1 }).reason, /denseSamples: 1/);
   assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, samples: 1 }).reason, /samples: 1/);
   assert.deepEqual(webGpuGlassOptionRefusals([glassPart({ color: [1, 1, 1] })], {}), []);
   const plain = { color: [0.8, 0.2, 0.2], roughness: 0.4 };
-  assert.match(supportsWebGpuGlazeScene([glassPart({ ...plain, ior: 1.3 })]).reason, /ior other than 1.5/);
+  assert.equal(supportsWebGpuGlazeScene([glassPart({ ...plain, ior: 1.3 })]).supported, true);
   assert.match(supportsWebGpuGlazeScene([glassPart({ ...plain, thickness: 0.1 })]).reason, /thickness without transmission/);
   assert.equal(supportsWebGpuGlazeScene([glassPart({ ...plain, ior: 1.5, transmission: 0 })]).supported, true);
 });

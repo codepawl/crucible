@@ -25,7 +25,7 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   const software = graph.find((node) => node['@id'] === 'https://crucible.codepawl.com/#software');
   assert.ok(software, 'Crucible SoftwareApplication/SoftwareSourceCode node is missing');
   assert.equal(software.name, 'Crucible');
-  assert.equal(software.description, 'An open optimized 3D engine you run in your own pages. Stop prompting 3D blind. Shape live worlds with your AI.');
+  assert.equal(software.description, 'An open optimized 3D engine you run in your own pages. Build 3D scenes with WebGL2, WebGPU and MCP tools.');
   assert.equal(software.codeRepository, 'https://github.com/codepawl/crucible');
   assert.equal(software.publisher?.['@id'], 'https://codepawl.com/#organization');
   assert.ok(software.sameAs?.includes('https://www.npmjs.com/package/@codepawlhq/crucible'));
@@ -45,5 +45,23 @@ test('package.json includes MCP Registry verification name and discovery keyword
   assert.equal(packageMetadata.mcpName, 'io.github.codepawl/crucible');
   for (const keyword of ['crucible', '3d-engine', 'mcp-server']) {
     assert.ok(packageMetadata.keywords.includes(keyword), `missing keyword: ${keyword}`);
+  }
+});
+
+test('home links to showcase without embedding scenes, and showcase lists the extra interactive scenes', () => {
+  assert.match(homePage, /href="\/showcase">Open showcase/);
+  assert.doesNotMatch(homePage, /id="hero-stage"|data-demo-src=/);
+  assert.doesNotMatch(homePage, /<iframe\b/i);
+  const landingScript = readFileSync(new URL('../src/landing.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(landingScript, /createElement\(['"]iframe['"]\)/i);
+
+  const showcasePage = readFileSync(new URL('../site/showcase.html', import.meta.url), 'utf8');
+  for (const href of ['/nature', '/object', '/film']) {
+    assert.ok(showcasePage.includes(`href="${href}"`), `showcase.html should link to ${href}`);
+  }
+  const previewImages = [...showcasePage.matchAll(/src="\.\/((?:previews|media)\/[^"]+)"/g)].map(match => match[1]);
+  assert.ok(previewImages.length >= 6, 'showcase.html should reference all preview images');
+  for (const imagePath of previewImages) {
+    assert.ok(readFileSync(new URL('../public/' + imagePath, import.meta.url)).length > 0, `missing public/${imagePath}`);
   }
 });

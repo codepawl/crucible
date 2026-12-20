@@ -1,3 +1,4 @@
+import { uploadChangedBatches } from './upload-changed-batches.js';
 import { bindSurfaceLights, prepareDenseSurfaces, drawDense, releaseDensePrograms } from './dense-surfaces.js';
 import { LIGHT_DATA_BLOCK, uniformBlockOf, disposeUniformBlocks } from './light-uniform-block.js';
 import { resolveBackground, clearColourFor } from './clear-colour.js';
@@ -33,7 +34,7 @@ import { wetnessKeepOutBoxes, wetnessGroundHeight } from './wetness-keep-out.js'
 import { fittedFogDensity } from './fog-fit.js';
 import { canUseCompactColor, respecifyColorTargets } from './compact-color.js';
 import { TranslucentOrder } from './translucent-order.js';
-import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, selectInstances, validateLods } from './render-culling.js';
+import { InstanceSelection, extractFrustumPlanes, geometryBoundingSphere, samplesForDensity, selectInstances, validateLods } from './render-culling.js';
 import { countDraws } from './draw-counter.js';
 import { glassFaceTransmittance } from './glass-shadow.js';
 import { fitStudioShadowView } from './studio-shadow-fit.js';
@@ -1058,16 +1059,7 @@ function allFinite(values) {
   return true;
 }
 
-// Triangles per pixel above which `denseSamples` replaces `samples`: past one triangle per pixel every pixel is shaded about once per sample anyway, so the extra samples cost fragment work and buy little edge quality (#1163).
-export const DENSE_TRIANGLES_PER_PIXEL = 1;
-
-export function samplesForDensity(parts, canvas, pixelRatio, samples, denseSamples) {
-  if (!Number.isInteger(denseSamples) || denseSamples < 1) throw new Error('denseSamples must be a positive integer or null.');
-  let triangles = 0;
-  for (const part of parts) triangles += part.geometry.indices.length / 3;
-  const pixels = Math.max(1, canvas.clientWidth) * Math.max(1, canvas.clientHeight) * pixelRatio * pixelRatio;
-  return triangles / pixels > DENSE_TRIANGLES_PER_PIXEL ? Math.min(samples, denseSamples) : samples;
-}
+export { DENSE_TRIANGLES_PER_PIXEL, samplesForDensity } from './render-culling.js';
 
 function sameVector3(first, second) {
   return Boolean(first && second) && first[0] === second[0] && first[1] === second[1] && first[2] === second[2];
@@ -1485,7 +1477,7 @@ export class CrucibleRenderer {
   finishMainProgram(pendingProgram) {
     const backend = backendFor(this);
     this.program = this.backend?.finishProgram ? this.backend.finishProgram(pendingProgram) : backend.finishProgram(pendingProgram);
-    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'loopSeconds', 'waterLoopSeconds', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
+    this.uniforms = uniformLocations(backend, this.program, ['materialDielectric', 'materialEmissionFresnel', 'materialSoftEdge', 'materialCoat', 'materialSheen', 'materialAnisotropy', 'materialIridescence', 'lightLinkMask', 'boxMapScale', 'boxMapAxis', 'lightMap', 'lightMapScale', 'hasLightMap', 'heightMap', 'heightState', 'viewProjection', 'flushBias', 'clipPerMetre', 'lightProjection', 'eye', 'armorColor', 'armorSurface', 'exposure', 'inspection', 'shadowMap', 'shadowBiasPerSlope', ...MAP_UNIFORMS, ...MAP_FLAGS, ...SKIN_UNIFORMS, ...MORPH_UNIFORMS, 'normalScale', 'occlusionStrength', 'materialMoss', 'wetnessState', 'wetnessKeepOut[0]', 'wearEnabled', 'wearMetal', 'wearDirt', 'wearShape', 'wearDirtShape', ...SPLAT_UNIFORMS, 'hdrEnabled', 'time', 'loopSeconds', 'waterLoopSeconds', 'wind', 'worldMode', 'daylight', 'fogColor', 'lightDirection', 'fogDensity', 'fogStart', 'fogUnlit', 'waterRipple', 'rippleTime', 'explosionProgress', 'explosionCenter', 'assemblyAmount', 'renderPassMode', 'renderPassDepthRange', 'renderPassObjectBase', 'baseColor', 'surface', 'instanceEmission', 'instanceOpacity', 'boxNormalMatrix', 'shadowBlind', 'compositeMode', 'tintShadowMap', 'tintBlind', ...ALPHA_UNIFORMS, ...LIGHT_UNIFORMS, ...ENVIRONMENT_UNIFORMS]);
     Object.assign(this.uniforms, clipPlaneLocations(backend, this.program));
     this.keepSamplerTypesApart();
   }
@@ -2182,23 +2174,7 @@ export class CrucibleRenderer {
       this.updateBatches.add(batch);
     }
     this.partsMoveCount = (this.partsMoveCount ?? 0) + 1;
-    const backend = backendFor(this);
-    for (const batch of this.updateBatches) {
-      if (!batch.instanceDirty) continue;
-      backend.updateBuffer(batch.instanceBuffer, batch.instanceData);
-      batch.instanceDirty = false;
-      batch.instanceMoved = true;
-    }
-    for (const record of this.updateSkins) {
-      // Each texture record belongs to one pose and keeps its padded upload buffer.
-      const pose = record.pose;
-      record.data.set(pose.jointMatrices);
-      backend.uploadDataTexture2D(record.texture, { width: record.width, height: record.height, format: 'rgba32f', data: record.data });
-    }
-    for (const batch of this.batches ?? []) {
-      if (batch.morph && this.updateMorphs.has(batch.morph)) batch.morphWeights.set(batch.morph.weights);
-    }
-    if (shadows && parts.length > 0) this.shadowsDirty = true;
+    uploadChangedBatches(this, backendFor(this), parts.length, shadows);
     return parts.length;
   }
 
@@ -2213,23 +2189,23 @@ export class CrucibleRenderer {
     this.shaderFeatures.add('hardShadows');
   }
 
-  shadowMapSizeWanted() {
+  shadowMapSizeWanted(viewSize) {
     const casts = this.batches.some(batch => !batch.floor && batch.castShadow && !this.tintsShadow(batch));
     if (!casts || this.shadowCascades?.replacesSingleMap(this)) return 1;
-    const light = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    return sunShadowMapSize(light.extent);
+    return viewSize ?? sunShadowMapSize(resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView()).extent);
   }
 
   createShadowMap() {
     const backend = backendFor(this);
-    const mapSize = this.shadowMapSizeWanted();
-    prepareSunTarget(this, backend, mapSize);
     const resolvedLight = resolveShadowLight(this.world, this.activeLightDirection, this.shadowBounds, this.fittedShadowView());
-    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, mapSize) : resolvedLight;
+    const viewSize = sunShadowMapSize(resolvedLight.extent);
+    const mapSize = this.shadowMapSizeWanted(viewSize);
+    prepareSunTarget(this, backend, mapSize);
+    const light = resolvedLight.hard ? registeredFeatureCode.get('hardShadows').snapView(resolvedLight, viewSize) : resolvedLight;
     writeShadowLightMatrix(this.lightProjection, light);
     backend.setViewport(mapSize, mapSize);
     backend.setRenderState({ depthTest: true, cullFace: true });
-    this.shadowBiasPerSlope = shadowBiasPerSlope(light, mapSize);
+    this.shadowBiasPerSlope = shadowBiasPerSlope(light, viewSize);
     drawSunDepth(this, backend, mapSize);
     // The soft cascade filter widens the tint penumbra with the gap to the caster, in metres, so it needs the view's size and the bias of a tint texel.
     this.tintView = { depthRange: light.far - light.near, uvPerMetre: 1 / (2 * light.extent), biasPerSlope: shadowBiasPerSlope(light, TINT_MAP_SIZE) };
@@ -3129,7 +3105,7 @@ export class CrucibleRenderer {
       backend.uniform1f(this.uniforms.boxMapScale, batch.mapState[12]);
       backend.uniform1i(this.uniforms.boxMapAxis, batch.mapState[13]);
       if (this.shaderFeatures?.has('splat')) requireSplatSupport().bind(this, batch.splat);
-      layerTextureSupport.bind?.(this, batch.mapState, layers, batch);
+      if (!this.drawingDenseSurface) layerTextureSupport.bind?.(this, batch.mapState, layers, batch);
       this.bindHeightParallax(batch);
       this.bindBatchWind(batch);
       backend.uniform1f(this.uniforms.hasLightMap, batch.lightMapTexture ? 1 : 0);
@@ -3216,6 +3192,8 @@ export class CrucibleRenderer {
     if (frame.pass === undefined && !frame.reflectionTarget && (frame.environment?.localVolumes ?? this.environment?.localVolumes)?.length > 0) {
       this.localEmissionMaskReady = requireFeatureCode('volumeFog').support.drawEmissionMask(this, frame);
     }
+    // The nested emission mask, the mirror and the lit view each need their own material uniforms.
+    this.renderRevision = (this.renderRevision ?? 0) + 1;
     const { eye, target = [0, 1.2, 0], armorColor = [0.53, 0.39, 0.24], armorSurface = [0.88, 0.32], exposure = 1, inspection = false } = frame;
     const effects = resolveEffects(frame.effects);
     const environment = { lightDirection: [-3, 6, 4], fogColor: [0.35, 0.43, 0.43], fogDensity: 0.006, daylight: 1, explosionCenter: [0, 0, 0], ...this.environment, ...frame.environment };
@@ -3352,6 +3330,7 @@ export class CrucibleRenderer {
     backend.setRenderState({ sampleAlphaToCoverage: false, cullFace: true });
     backend.bindVertexArray(null);
     if (mirrorTarget) {
+      mirrorTarget.discardDepth?.();
       this.renderingPass = false;
       this.endGpuTiming();
       return;

@@ -228,7 +228,7 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_create`
-- Name: Create a render scene from a JSON recipe; the result has its sessionId
+- Name: Create a scene or estimate resource limits and the remaining keyframe budget
 - Surface: MCP
 - Reach: MCP tool `scene_create`
 - Source: `scripts/mcp-server.mjs:960`
@@ -249,7 +249,7 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_inspect`
-- Name: Read revision, counts and selected nodes
+- Name: Read revision, counts and selected nodes or check contact across animation frames
 - Surface: MCP
 - Reach: MCP tool `scene_inspect`
 - Source: `scripts/mcp-server.mjs:963`
@@ -448,13 +448,6 @@ An addon that a program imports and that has no page, tool or command of its own
 - Surface: CLI
 - Reach: command `npx crucible providers list`, `npx crucible providers add`, `npx crucible providers test`
 - Source: `bin/crucible.mjs`, `bin/crucible-providers.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`
-- Drive: none: not a page
-
-### `crucible-auth`
-- Name: OAuth 2.1 + PKCE sign-in, credit status, and session storage for `crucible agent` (docs/cli-agent.md)
-- Surface: CLI
-- Reach: command `npx crucible auth login`, `npx crucible auth status`, `npx crucible auth logout`
-- Source: `bin/crucible.mjs`, `bin/crucible-auth.mjs`, `bin/crucible-auth-store.mjs`
 - Drive: none: not a page
 
 ### `crucible-doctor`

@@ -245,7 +245,7 @@ export function withWireframe(renderer, renderFrame, options = {}) {
   return report;
 }
 
-// The edges of the Studio viewport: thin dark lines, and the selection's in orange.
+// The edges of the viewport: thin dark lines, and the selection's in orange.
 const SCENE_EDGE_STYLE = resolveStyle({ faults: false, color: [0.08, 0.09, 0.11], halfWidth: 0.6 });
 const SELECTED_EDGE_STYLE = resolveStyle({ faults: false, color: [1, 0.55, 0.1], halfWidth: 0.75 });
 

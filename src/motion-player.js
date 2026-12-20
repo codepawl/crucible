@@ -1,3 +1,4 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './motion-style.css';
 import { CrucibleRenderer } from './renderer.js';
@@ -47,6 +48,7 @@ function renderAt(time) {
   const frame = scene.sample(time, state.aspect);
   renderer.updateParts(scene.parts, { shadows: true });
   const look = document.querySelector('#motion-look').value;
+  tuneViewerResolution(renderer, exporting);
   renderer.render({ ...frame.camera, time: frame.time, exposure: frame.exposure, effects: look === 'cinematic' ? frame.effects : EFFECT_PRESETS[look] });
   state.time = frame.time;
   slider.value = String(state.time);
@@ -82,6 +84,7 @@ function advance(timestamp) {
 
 function initializeRenderer() {
   renderer = new CrucibleRenderer(canvas, scene.parts, {
+      createGpuTimer: exporting ? null : createGpuTimer,
     ground: false, hdr: true, pixelRatio: exporting ? 1 : 1.25,
     samples: option('samples', 4, 1, 8), memoryBudgetMiB: option('memory', 256, 32, 1024),
   });

@@ -1,5 +1,5 @@
 // Lazy registration hook for complex solidify (mesh-solidify-complex.js), keeping core, mesh and agent-scene entries small
-// until a Studio modifier or caller explicitly loads solidify in "complex" mode.
+// until a caller explicitly loads solidify in "complex" mode.
 
 let complexRunner = null;
 

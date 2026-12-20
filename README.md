@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://crucible.codepawl.com">Showcase</a>
   <a href="https://crucible.codepawl.com/docs">Docs</a>
-  <a href="https://crucible.codepawl.com/showcase">Live demos</a>
+  <a href="https://crucible.codepawl.com/showcase">Showcase</a>
   <a href="https://crucible.codepawl.com/llms.txt">Guide for agents</a>
   <a href="https://an.codepawl.com/">Author portfolio</a>
   <a href="https://github.com/codepawl/crucible/blob/main/CHANGELOG.md">Changelog</a>

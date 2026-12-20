@@ -1,0 +1,1 @@
+- WebGPU respects `maxAnisotropy` and supports `LINEAR_MIPMAP_NEAREST` with nearest magnification or `maxAnisotropy: 1`.

@@ -1,1 +1,0 @@
-- A `.cru` v2 video shot keeps an app's own data in its `app` object: validation and sampling skip it, `sample.shot` hands it back, and a misspelled standard field still fails with the accepted fields named.

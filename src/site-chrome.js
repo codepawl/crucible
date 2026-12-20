@@ -1,14 +1,16 @@
 // What every site page except the home page loads for the shared top bar and footer: the tokens, the fonts, the chrome styles and the
 // release commit link in the footer. The home page loads the same styles from landing.js and fills the link itself.
+import { initCrucibleBrand } from './brand-host.js';
 import './site-tokens.css';
 import './brand-fonts.css';
 import './site-chrome.css';
-import './site-shell.css';
-import { initSiteShell } from './site-shell.js';
 import { observeCodeBlocks } from './site-code.js';
 import { initNavMenu } from './site-nav-menu.js';
 
-initSiteShell();
+initCrucibleBrand();
+if (document.querySelector('.viewer-main, .showcase-frame, main.waterfall')) {
+  import('./viewer-controls.js').then(({ installViewerControls }) => installViewerControls());
+}
 initNavMenu();
 observeCodeBlocks();
 

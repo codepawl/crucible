@@ -2,6 +2,12 @@
 
 A frame costs CPU time to prepare and GPU time to draw. Most wins come from drawing less: fewer draw calls, fewer triangles, fewer pixels and fewer render targets. This page covers what Crucible does for you, what you control, and how to measure it. Every number below comes from the repository's own benchmarks, with the date and the conditions, and your machine will differ.
 
+## Repeat visits and animated scenes
+
+The built showcase lists the byte count and SHA-256 digest of each model, lighting file and sky map in the scene description. Chrome and other browsers with Cache Storage can reuse a verified file when the digest matches. The loader falls back to a network request when storage is unavailable. The development server reads edited assets directly.
+
+In WebGL, explicit shadow bounds let moving receivers keep the current map when the casters stay fixed. Skin and morph updates still invalidate it. A water reflection keeps its color and releases its temporary depth contents after the draw. The renderer looks up water levels once per pass.
+
 ## Measure first
 
 Time a frame on your own machine before you change anything. Reading one pixel back with `readPixels` waits for the GPU, so a loop around it includes the draw work and not only the CPU. Press a button to rebuild the scene in a mode and read the averages in the console.
@@ -81,6 +87,8 @@ The benchmark `instanced-objects` (bench/runtime/README.md, measured twice on 20
 Move existing transforms with `renderer.updateParts(parts)`. Adding or removing parts needs `replaceParts`, and an unchanged identity set is cheaper. Do not create a renderer per frame.
 
 In mixed WebGL2 scenes with normal maps and instanced vertex colours, large opaque batches without textures can use smaller shaders. Unlit leaves, for example, can skip lighting work while keeping the same geometry and shadows. The renderer selects these programs automatically. Mapped surfaces and cutouts keep their usual shader.
+
+For scenes with large opaque surfaces hiding many meshes, try [instance occlusion in the meshlets addon](/meshlets.md#hidden-instances). Measure playback with and without it. In a forest with few fully hidden trees, testing them can take longer than drawing them.
 
 ## Culling and levels of detail
 

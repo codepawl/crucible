@@ -1,13 +1,12 @@
+import { initCrucibleBrand } from './brand-host.js';
 import './site-tokens.css';
 import './brand-fonts.css';
 import './site-chrome.css';
-import './site-shell.css';
 import './landing.css';
-import { initSiteShell } from './site-shell.js';
 import { highlightElement } from './code-highlight.js';
 import { initNavMenu } from './site-nav-menu.js';
 
-initSiteShell();
+initCrucibleBrand();
 initNavMenu();
 import { observeCodeBlocks } from './site-code.js';
 import { beatIndexAt, prefersStillStory } from './landing-story.js';
@@ -106,51 +105,6 @@ async function copyText(button) {
 }
 for (const button of document.querySelectorAll('.copy')) button.addEventListener('click', () => copyText(button));
 observeCodeBlocks(page);
-
-// ---- Interactive showcase stage switcher ----
-
-const heroStage = document.getElementById('hero-stage');
-if (heroStage) {
-  const stageTabs = [...heroStage.querySelectorAll('[role="tab"]')];
-  const stageViewport = document.getElementById('hero-stage-viewport');
-  const stageImage = document.getElementById('hero-stage-img');
-  const stageCaption = document.getElementById('hero-stage-caption');
-  const stageOpen = document.getElementById('hero-stage-open');
-  const stageLaunch = document.getElementById('hero-stage-launch');
-  let activeSource = stageTabs[0]?.dataset.demoSrc ?? '/showcase?scene=port';
-
-  function selectDemoTab(tab) {
-    activeSource = tab.dataset.demoSrc ?? '/showcase?scene=port';
-    for (const candidate of stageTabs) {
-      candidate.setAttribute('aria-selected', String(candidate === tab));
-    }
-    const liveFrame = stageViewport?.querySelector('iframe');
-    if (liveFrame) {
-      liveFrame.src = activeSource;
-    } else if (stageImage) {
-      stageImage.src = tab.dataset.demoImg ?? stageImage.src;
-      stageImage.alt = tab.dataset.demoAlt ?? stageImage.alt;
-    }
-    if (stageCaption) stageCaption.textContent = tab.dataset.demoCaption ?? '';
-    if (stageOpen) stageOpen.href = activeSource;
-  }
-
-  for (const tab of stageTabs) {
-    tab.addEventListener('click', () => selectDemoTab(tab));
-  }
-
-  if (stageLaunch && stageViewport) {
-    stageLaunch.addEventListener('click', () => {
-      if (stageViewport.querySelector('iframe')) return;
-      const frame = document.createElement('iframe');
-      frame.src = activeSource;
-      frame.title = stageCaption?.textContent || 'Interactive Crucible 3D demo';
-      frame.allow = 'fullscreen';
-      frame.className = 'stage-iframe';
-      stageViewport.replaceChildren(frame);
-    });
-  }
-}
 
 // ---- The story: beats, scroll progress and the live scene ----
 

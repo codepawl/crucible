@@ -28,10 +28,10 @@ The npm package holds a prebuilt server and browser preview, so a source checkou
 
    Run it with `npx crucible-mcp --backend gpu --memory 192`. For a standalone launch, use `npx --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192`. Add `@<version>` after the package name to pin one. `crucible-mcp --help` lists options.
 
-2. For trees with scanned bark and leaves, fetch the `vegetation-scans` pack (3.8 MB, CC0) listed on the [showcase](https://crucible.codepawl.com/showcase). Unzip it into its own folder under one packs folder and add `--packs`:
+2. For trees with scanned bark and leaves, install the `vegetation-scans` pack (3.8 MB, CC0). The server reads it on its next start:
 
    ```powershell
-   npx crucible-mcp --backend gpu --memory 256 --packs C:/projects/my-scene/packs
+   npx crucible packs add vegetation-scans
    ```
 
    Without the pack, trees draw procedural bark and leaves. `scene_capabilities` topic `packs` says which one is on.
@@ -127,7 +127,7 @@ A recipe places a catalog asset with an `asset` node field (see [the scene guide
 
 ### Check the size of a scene before opening it
 
-{since 0.30.0} Send `scene_create` with `{ "recipe": …, "estimateOnly": true }` to see which budgets a shot crosses. The estimate resolves catalog names and reports the pinned recipe size, distinct placed GLBs, placements, animated placements, tracks, key counts, largest files and estimated texture MiB. It opens no preview or session. Use the same request without `estimateOnly` to build. The report counts top-level tracks and placed GLBs. It does not predict GPU memory, generated children, IK keys, normalized recipe growth, other sources such as image sequences, or successful rendering.
+Send `scene_create` with `{ "recipe": …, "estimateOnly": true }` to see which budgets a shot crosses. The estimate resolves catalog names and reports the pinned recipe size, distinct placed GLBs, placements, animated placements, tracks, key counts, largest files and estimated texture MiB. It opens no preview or session. Use the same request without `estimateOnly` to build. The report counts top-level tracks and placed GLBs. It does not predict GPU memory, generated children, IK keys, normalized recipe growth, other sources such as image sequences, or successful rendering.
 
 For a dense local assembly, start the server with `--large-scenes on`. This is a host choice. The default is off. The flag raises the stdio line from 2 to 16 MiB and the recipe from 1 to 12 MiB. A line beyond the limit is discarded through its newline. The server reports a JSON-RPC error with null ID and accepts the next line. The bundled client checks the limit before writing. Keep each scene under 4096 authored nodes. In this mode a scene can expand to 16384 nodes including generated parts, with at most 4096 placements of 96 different assets. Up to 16 placements may play independent clips. A placed GLB supports up to 3 million vertices. Ordinary motion tracks allow up to 512 tracks, 1024 keys per track and 65536 total keys.
 

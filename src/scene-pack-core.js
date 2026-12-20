@@ -6,7 +6,7 @@ import { fitAgentShadow, resolveAgentShadow } from './agent-look.js';
 import { agentSceneModulesNeeded } from './agent-scene-modules.js';
 import { BUNDLED_ENVIRONMENT_NAMES, catalogEnvironmentSource } from './look-catalog.js';
 import { encodePack } from './scene-pack-format.js';
-import { encodePackOrRefuse } from './studio-pack-refusal.js';
+import { encodePackOrRefuse } from './scene-pack-refusal.js';
 import { filterRenderableParts } from './export-render-filter.js';
 import { PACK_MAX_IMAGE_TEXELS, checkImageBudget, countImageTexels } from './scene-pack-limits.js';
 import { PACK_PATTERN_RESOLUTIONS, packedMaterial, recipeWithPatternResolution } from './scene-pack-patterns.js';
@@ -96,7 +96,7 @@ async function ensureEnvironmentSky(recipe, registerSky) {
     if (isSkyRegistered(reference)) return;
   }
   if (!BUNDLED_ENVIRONMENT_NAMES.includes(reference)) {
-    refuse(`recipe.environment.hdri: crucible pack reads only the bundled skies (${BUNDLED_ENVIRONMENT_NAMES.join(', ')}); the catalog file ${reference.slice(0, 16)} is not available to the command line. Use a bundled name, or export the web pack from Studio, which has the catalog.`);
+    refuse(`recipe.environment.hdri: crucible pack reads only the bundled skies (${BUNDLED_ENVIRONMENT_NAMES.join(', ')}); the catalog file ${reference.slice(0, 16)} is not available to the command line. Use a bundled sky name.`);
   }
   refuse(`recipe.environment.hdri: bundled sky "${reference}" is not loaded; pass registerSky or call registerCatalogEnvironment("${reference}", ...) before packing.`);
 }
@@ -106,10 +106,10 @@ function requireCatalogImages(recipe, catalogImages) {
   for (const material of recipe.materials ?? []) {
     const field = MATERIAL_IMAGE_FIELDS.find(name => material[name] !== undefined);
     if (field) {
-      refuse(`recipe.materials["${material.id}"].${field}: crucible pack cannot read the asset catalog that holds this image. Export the web pack from Studio, which has the catalog, or remove the ${field}.`);
+      refuse(`recipe.materials["${material.id}"].${field}: crucible pack cannot read the asset catalog that holds this image. Remove the ${field} field.`);
     }
     if (material.pattern?.graph && graphImageAssets(material.pattern.graph).length > 0) {
-      refuse(`recipe.materials["${material.id}"].pattern.graph: an image node reads the asset catalog, which crucible pack cannot read here. Export the web pack from Studio, which has the catalog, or remove the image node.`);
+      refuse(`recipe.materials["${material.id}"].pattern.graph: an image node reads the asset catalog, which crucible pack cannot read here. Remove the image node.`);
     }
   }
 }

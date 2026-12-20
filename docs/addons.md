@@ -2,7 +2,7 @@
 
 A code addon is an npm package that extends Crucible through the extension points it already has. Crucible's own addons (`crucible/addons/*`) are first-party. This page is the contract for third-party ones.
 
-The [docs page](https://crucible.codepawl.com/docs) lists every first-party addon by area with its import line. Each one needs a row in `src/addon-catalog.js` with a name, an area and a one-line summary. A test fails when an `./addons/*` export has none.
+The [addon list in the docs](https://crucible.codepawl.com/docs#addons-and-limits) shows every first-party addon by area with its import line. Each one needs a row in `src/addon-catalog.js` with a name, an area and a one-line summary. A test fails when an `./addons/*` export has none.
 
 Packages that ship in this repository under `packages/` and implement the registered-addon contract follow the same rules. [Reference fit](reference-fit.md) is not one of them: it is a standalone ES-module library you use through direct imports, and it fits a model to reference photos and checks it against them.
 
@@ -34,8 +34,6 @@ The `crucible` field looks like this:
 `range` is the Crucible versions it was tested with (comparators such as `>=0.19.0 <1.0.0`, or `^0.19.0`). `extensionPoints` lists every point it uses. `bundleBytes` is the size of the entry file: the `"."` entry of `exports` (a string, or its `import` or `default` condition), else `main`. The MCP server runs the same check and skips an addon whose entry is missing or larger than `bundleBytes`.
 
 The manifest lives in `package.json` and not in a separate `crucible-addon.json`. The npm registry returns the whole `package.json` of each version, so a listing reads the range and points without unpacking the tarball. There is no second file to forget to publish.
-
-The Marketplace addon list comes from the npm keyword search. An entry without a publishable package name is skipped, so one bad listing does not hide the rest.
 
 ## Extension points
 

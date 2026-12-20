@@ -1,11 +1,5 @@
 // Dual-protocol AI transport (Anthropic Messages + OpenAI Chat Completions), retry, and failover for `crucible agent`.
 import {
-  AuthExpiredError,
-  getValidAccessToken,
-  isPromoSuppressed,
-} from './crucible-auth.mjs';
-import {
-  MANAGED_MODEL_ALIASES,
   buildAttributionHeaders,
   resolveRouteApiKey,
 } from './crucible-ai-providers.mjs';
@@ -530,7 +524,7 @@ export function normalizeOpenAiResponse(payload) {
   };
 }
 
-// Every request here carries a key or a session token, and a redirect would replay custom credential headers to the
+// Every request here carries a provider key, and a redirect would replay custom credential headers to the
 // host it names, so each fetch passes `redirect: 'error'`.
 const MAX_ERROR_MESSAGE_LENGTH = 300;
 
@@ -601,73 +595,9 @@ function normalizeModelListItem(entry) {
 /** Fetch available models for a configured or built-in provider route without leaking credentials. */
 export async function fetchProviderModels(route, {
   environment = process.env,
-  storeOptions = {},
   fetchImplementation = fetch,
-  now = Date.now,
   clientVersion = '0.24.0',
-  requireRemote = false,
 } = {}) {
-  if (route.managedProxy) {
-    const aliasModels = Object.entries(MANAGED_MODEL_ALIASES).map(([alias, targetId]) => ({
-      id: alias,
-      targetId,
-      free: false,
-      pricing: null,
-      pricingPerMillion: null,
-      contextLength: null,
-    }));
-    let tokenResult = null;
-    try {
-      tokenResult = await getValidAccessToken({
-        environment,
-        storeOptions: { environment, ...storeOptions },
-        fetchImplementation,
-        now,
-      });
-    } catch {
-      tokenResult = null;
-    }
-    if (!tokenResult?.token) {
-      return { provider: route.name, models: aliasModels, source: 'aliases' };
-    }
-    try {
-      const response = await fetchImplementation(`${tokenResult.proxyUrl}/v1/models`, {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${tokenResult.token}`,
-          accept: 'application/json',
-        },
-        redirect: 'error',
-        signal: AbortSignal.timeout(10 * 1000),
-      });
-      if (!response.ok) {
-        if (requireRemote) {
-          throw new Error(`The Crucible proxy answered HTTP ${response.status} for its model list.${response.status === 401 ? ' Run `crucible auth login` to sign in again.' : ''}`);
-        }
-        return { provider: route.name, models: aliasModels, source: 'aliases' };
-      }
-      const payload = await response.json();
-      const rawItems = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload?.models)
-          ? payload.models
-          : [];
-      const remoteModels = rawItems.map(normalizeModelListItem).filter(Boolean);
-      return {
-        provider: route.name,
-        models: remoteModels.length > 0 ? remoteModels : aliasModels,
-        source: remoteModels.length > 0 ? 'remote' : 'aliases',
-      };
-    } catch (listError) {
-      if (requireRemote) {
-        throw listError.message?.startsWith('The Crucible proxy answered')
-          ? listError
-          : new Error(`Could not reach the Crucible proxy at ${new URL(tokenResult.proxyUrl).host}: ${listError.cause?.code ?? listError.message}`);
-      }
-      return { provider: route.name, models: aliasModels, source: 'aliases' };
-    }
-  }
-
   const headers = {
     accept: 'application/json',
     ...buildAttributionHeaders(route, clientVersion),
@@ -1426,128 +1356,6 @@ async function decodeNormalizedResponse(response, {
   return { payload, ttftMs: null, streamed: false };
 }
 
-async function sendManagedProxyRequest({
-  route,
-  messages,
-  anthropicTools,
-  maxTokens,
-  stream = false,
-  effort,
-  timeoutMs = REQUEST_TIMEOUT_MS,
-  signal,
-  onTextDelta,
-  runId,
-  environment,
-  storeOptions,
-  fetchImplementation,
-  now,
-  startedAt,
-  noPromo,
-  hasFallbackRoute,
-  signedOutMessageBuilder,
-  outOfCreditsMessageBuilder,
-}) {
-  const mergedStoreOptions = { environment, ...storeOptions };
-  let auth;
-  try {
-    auth = await getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now });
-  } catch (error) {
-    if (error instanceof AuthExpiredError) {
-      const authError = new Error(signedOutMessageBuilder(noPromo));
-      authError.category = 'auth';
-      throw authError;
-    }
-    throw error;
-  }
-  if (!auth) {
-    const authError = new Error(signedOutMessageBuilder(noPromo));
-    authError.category = 'auth';
-    throw authError;
-  }
-
-  const requestBody = {
-    model: route.model,
-    max_tokens: maxTokens,
-    tools: anthropicTools,
-    messages: toAnthropicWireMessages(messages),
-    cache_control: { type: 'ephemeral' },
-    ...(stream ? { stream: true } : {}),
-    ...buildClaudeReasoningFields({ model: route.model, effort, maxTokens, validLevels: VALID_EFFORT_LEVELS }),
-  };
-  const executeFetch = tokenValue => fetchImplementation(`${auth.proxyUrl}/v1/messages`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${tokenValue}`,
-      'content-type': 'application/json',
-      accept: stream ? 'text/event-stream, application/json' : 'application/json',
-      'x-crucible-run-id': runId,
-    },
-    body: JSON.stringify(requestBody),
-    redirect: 'error',
-    signal: combineAbortSignals(signal, timeoutMs),
-  });
-
-  let response = await executeFetch(auth.token);
-  if (response.status === 401 && auth.source !== 'env') {
-    try {
-      const refreshed = await getValidAccessToken({
-        forceRefresh: true,
-        environment,
-        storeOptions: mergedStoreOptions,
-        fetchImplementation,
-        now,
-      });
-      if (!refreshed) {
-        const authError = new Error(signedOutMessageBuilder(noPromo));
-        authError.category = 'auth';
-        throw authError;
-      }
-      auth = refreshed;
-      response = await executeFetch(auth.token);
-    } catch (error) {
-      if (error instanceof AuthExpiredError) {
-        const authError = new Error(signedOutMessageBuilder(noPromo));
-        authError.category = 'auth';
-        throw authError;
-      }
-      throw error;
-    }
-  }
-
-  if (response.status === 401) {
-    const authError = new Error(signedOutMessageBuilder(noPromo));
-    authError.category = 'auth';
-    throw authError;
-  }
-  if (response.status === 402) {
-    const creditError = new Error(outOfCreditsMessageBuilder(noPromo));
-    creditError.status = 402;
-    creditError.category = hasFallbackRoute ? 'failover' : 'credits';
-    throw creditError;
-  }
-  if (!response.ok) {
-    const errorInfo = await readErrorPayload(response);
-    const requestError = new Error(`Crucible agent proxy error (${response.status}): ${errorInfo.message}`);
-    requestError.status = response.status;
-    requestError.headers = response.headers;
-    requestError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
-    throw requestError;
-  }
-
-  const decoded = await decodeNormalizedResponse(response, {
-    format: 'anthropic',
-    stream,
-    onTextDelta,
-    now,
-    startedAt,
-  });
-  return {
-    ...decoded,
-    proxyUrl: auth.proxyUrl,
-    token: auth.token,
-  };
-}
-
 async function sendDirectAnthropicRequest({
   requireVision,
   route,
@@ -1790,17 +1598,12 @@ export async function callRoutedModel({
   timeoutMs = REQUEST_TIMEOUT_MS,
   signal,
   onTextDelta = null,
-  runId,
   environment = process.env,
-  storeOptions = {},
   fetchImplementation = fetch,
   now = Date.now,
   sleep = defaultSleep,
-  noPromo = isPromoSuppressed(environment),
   clientVersion = '0.24.0',
   onRouteEvent = null,
-  signedOutMessageBuilder,
-  outOfCreditsMessageBuilder,
 }) {
   if (!Array.isArray(routes) || routes.length === 0) {
     throw new TypeError('callRoutedModel requires a non-empty routes array.');
@@ -1830,29 +1633,7 @@ export async function callRoutedModel({
         : null;
       try {
         let outcome;
-        if (route.managedProxy) {
-          outcome = await sendManagedProxyRequest({
-            route,
-            messages,
-            anthropicTools,
-            maxTokens,
-            stream,
-            effort,
-            timeoutMs,
-            signal,
-            onTextDelta: trackedTextDelta,
-            runId,
-            environment,
-            storeOptions,
-            fetchImplementation,
-            now,
-            startedAt,
-            noPromo,
-            hasFallbackRoute,
-            signedOutMessageBuilder,
-            outOfCreditsMessageBuilder,
-          });
-        } else if (route.format === 'anthropic') {
+        if (route.format === 'anthropic') {
           outcome = await sendDirectAnthropicRequest({
             requireVision,
             route,
@@ -1915,8 +1696,6 @@ export async function callRoutedModel({
           streamed: Boolean(outcome.streamed),
           ttftMs: outcome.ttftMs ?? null,
           durationMs,
-          proxyUrl: outcome.proxyUrl ?? null,
-          token: outcome.token ?? null,
         };
       } catch (error) {
         if (isUserAbort(error, signal)) {
@@ -1961,9 +1740,6 @@ export async function callRoutedModel({
           const cutOffError = new Error(`${route.name} (${route.model}) stopped partway through its answer, so the text above is incomplete: ${error.message} Run the request again.`);
           cutOffError.category = 'fatal';
           throw cutOffError;
-        }
-        if (category === 'credits' && !hasFallbackRoute) {
-          throw error;
         }
         if (category === 'auth' && !hasFallbackRoute) {
           throw error;

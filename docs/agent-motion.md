@@ -4,6 +4,25 @@ Release `0.7.0` adds procedural motion to agent recipes, preview seeks and snaps
 The `agent-scene` addon and packaged MCP server share this contract.
 The installed package version determines availability.
 
+## Check the keyframe budget
+
+1. Call `scene_create` with the recipe and `estimateOnly: true` before creating a session.
+2. Check `exceeded`, `keyframeBudget.complete`, `remaining`, `firstOverflow` and `duplicate`.
+3. Fix any duplicate time at the reported path. Keep one final sample and preserve impact times.
+4. After editing tracks, measure the anchors on every output frame with [contact checks](https://crucible.codepawl.com/agent-scene.md#check-contact-during-motion).
+
+With 1,818 keys in ten tracks, the default budget leaves 230 keys.
+A final track with 249 keys produces this `firstOverflow` record.
+
+```json
+{ "path": "motion.tracks[10].keyframes", "count": 249, "available": 230, "excess": 19 }
+```
+
+The estimate counts IK targets, poles, weights and generated facial tracks.
+For facial animation with placed assets, `complete: false` marks a partial count until the renderer reads the morph names.
+The estimate checks budgets and repeated times. Creation still validates targets, values and constraints.
+Neither step removes samples.
+
 ## Scene and MCP usage
 
 ```js
@@ -528,7 +547,7 @@ position, so vertices split at a hard edge get identical weights and seams never
 To set weights by hand, give the mesh a `vertex_group` edit named after a bone. The weight is the share of each vertex that
 bone takes, exactly, and what the painted bones leave goes to the automatic weights of the other bones: 0 keeps a vertex automatic, 1 makes it follow only
 that bone, and shares above 1 in total are scaled down. To take a bone off a vertex, paint the bone that should hold it.
-`scene_inspect` lists the bones set this way as `paintedBones` on the skinned node. Weight Paint in Studio writes these groups.
+`scene_inspect` lists the bones set this way as `paintedBones` on the skinned node.
 `scene_inspect` returns `rig` per armature with `skinned` (vertices and `unweightedVertices` per node), `bonesWithNoVertices`
 and `jointAxisProblems` (`zero-length`, `straight-chain`, `knee-bends-backward`, `elbow-bends-forward`).
 

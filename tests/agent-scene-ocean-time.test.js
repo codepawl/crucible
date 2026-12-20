@@ -69,7 +69,7 @@ test('per-frame ocean work stays inside the ocean work limit', () => {
   assert.doesNotThrow(() => scene.sampleMotion(1));
 });
 
-// #2730: Studio moves its camera with set-camera, and every apply rebuilt the posed sea and re-ranked the whole scene.
+// #2730: An edit moves the camera with set-camera, and every apply rebuilt the posed sea and re-ranked the whole scene.
 test('an edit that does not touch the sea keeps the posed sea part, the topology and the flush ranks', async () => {
   const { flushOrderOf } = await import('../src/depth-layer.js');
   const recipe = seaRecipe();

@@ -2,9 +2,9 @@ import { FILM_OVERLAY_LIMITS } from './film-overlays.js';
 import { FILM_LOOK_PRESET_IDS } from './film-look-presets.js';
 import { FILM_SHOT_MODES, FILM_TIMELINE_ASPECTS, FILM_TIMELINE_LIMITS, FILM_TRANSITION_KINDS, filmTimelineDuration, filmTimelineMarkers, filmTimelineShotStarts, normalizeFilmTimeline, sampleFilmTimeline } from './film-timeline.js';
 
-// Studio layer over the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera, dip timing, per-shot
+// Recipe adapter for the one timeline standard (film-timeline.js): the shot list, transitions, aspect, camera, dip timing, per-shot
 // mode and stage override (look, background, exposure, hidden nodes) are normalized and sampled there. This file adds what only
-// the Studio editor owns: structured overlays, the fps field and the tolerance an old .cru file needs.
+// the file format preserves: structured overlays, the fps field and the tolerance an old .cru file needs.
 
 export const VALID_SHOT_MODES = FILM_SHOT_MODES;
 export const VALID_TRANSITIONS = FILM_TRANSITION_KINDS;
@@ -32,7 +32,7 @@ function withoutFields(source, fields) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !fields.includes(key)));
 }
 
-// Studio recipes were never held to the shared overlay limits: before the shared standard, the adapter left every overlay out of
+// Older recipes were never held to the shared overlay limits: before the shared standard, the adapter left every overlay out of
 // validation, so no .cru recipe was ever refused for its overlays. That stays a hard property. The validation copy of each overlay
 // is made lenient (control characters to spaces, text cut to the limit, empty text to a space, the window moved inside the resolved
 // shot, at most eight per shot) and an entry the shared schema still cannot express is left out of the copy. The overlays the
@@ -75,7 +75,7 @@ function lenientTarget(overlay) {
 }
 
 // A start the shared window would refuse is moved inside the shot (the old painter only compared times); a length is cut to what is
-// left. `end` is the older Studio key: a shot time, not a length.
+// left. `end` is the older overlay key: a shot time, not a length.
 function lenientWindow(overlay, shotSeconds) {
   const minimum = FILM_OVERLAY_LIMITS.minSeconds;
   const start = finiteNumber(overlay.start) ? clamp(overlay.start, 0, Math.max(shotSeconds - minimum, 0)) : 0;
@@ -144,7 +144,7 @@ function lenientHiddenNodes(list, nodeIds) {
   return kept;
 }
 
-// Studio kept any stage override it was handed (an unknown look, a bad colour, nodeOverrides it never drew). The validation copy keeps
+// The old format kept any stage override it was handed (an unknown look, a bad colour, nodeOverrides it never drew). The validation copy keeps
 // only the parts the shared standard can express; validateCruVideo reports the mode and unknown hidden nodes it always did.
 function lenientStageOverride(override, nodeIds) {
   if (!isObject(override)) return undefined;
@@ -168,7 +168,7 @@ function sharedShot(shot, shotSeconds, nodeIds) {
   return kept;
 }
 
-// The part of a Studio timeline the shared standard owns.
+// The part of a recipe timeline the shared standard owns.
 function sharedTimeline(timeline, recipe) {
   const seconds = resolvedShotSeconds(timeline);
   const nodeIds = new Set((recipe?.nodes ?? []).map(node => node.id));
@@ -254,7 +254,7 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
   const shotDuration = timeline.shots[shotIndex].duration;
   const studioShot = studioTimeline.shots[shotIndex];
 
-  // The fields Studio reads stay the raw shot values it always read; only `stage` is the shared standard's resolved answer.
+  // Keep the raw shot values for existing readers; only `stage` is the shared standard's resolved answer.
   const stage = baseSample.stage ?? null;
   const override = studioShot.stageOverride ?? {};
   const environment = {
@@ -283,9 +283,9 @@ export function sampleCruVideo(recipe, requestedTime = 0) {
     exposure: override.exposure ?? recipe.environment?.exposure ?? 1,
     opacityMultiplier: clamp(baseSample.brightness, 0, 1),
     transition: transitionSummary(timeline.shots[shotIndex], baseSample),
-    // Studio hides parts by part name, which need not be a recipe node id, so the set is the raw list.
+    // The timeline hides parts by part name, which need not be a recipe node id, so the set is the raw list.
     hiddenNodes: new Set(override.hiddenNodes ?? []),
-    // Studio keeps nodeOverrides in its files but nothing draws them, and the shared standard refuses them, so they pass through unread.
+    // Older files keep nodeOverrides but nothing draws them, and the shared standard refuses them, so they pass through unread.
     nodeOverrides: override.nodeOverrides ?? {},
     // The shot as the shared standard resolves it, with the outgoing shot of a crossfade under `blend.stage`: what a renderer draws.
     stage,

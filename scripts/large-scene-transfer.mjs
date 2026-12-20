@@ -1,4 +1,7 @@
 import { Transform } from 'node:stream';
+import { ikChannels, keyCapacity, motionLimits, repeatedTime } from '../src/motion-budget.js';
+import { keyframeTime, MAX_KEYS_PER_TRACK } from '../src/motion-validation.js';
+import { faceTracks } from '../src/face-animation.js';
 import { LARGE_SCENE } from '../src/large-scene.js';
 
 const MIB = 1024 * 1024;
@@ -29,8 +32,47 @@ export function boundedInput(maximum, reject) {
   });
 }
 
+function estimateKeys(recipe, limits) {
+  const motion = recipe.motion ?? {};
+  const tracks = motion.tracks ?? [];
+  const channels = tracks.map((track, index) => ({ path: `motion.tracks[${index}].keyframes`, keys: track.keyframes }));
+  const result = { total: 0, largestTrack: 0, complete: true };
+  if (motion.face !== undefined) {
+    // The catalog size pass does not decode an imported rig's morph names.
+    if (recipe.nodes.some(node => node.asset)) {
+      result.complete = false;
+      result.unchecked = 'motion.face needs the morph names of placed assets.';
+    } else {
+      const definitions = [...(recipe.geometries ?? []), ...recipe.nodes.map(node => node.geo).filter(Boolean)];
+      const morphTargets = definitions.flatMap(geometry => geometry.grow ? [geometry.grow.name] :
+        [...(geometry.shapeKeys ?? []), ...(geometry.bakedMorphs ?? [])].map(key => key.name));
+      const expanded = faceTracks(motion.face, { morphTargets: new Set(morphTargets), duration: motion.duration });
+      for (const track of expanded) channels.push({ path: `motion.face.${track.id}.keyframes`, keys: track.keyframes });
+    }
+  }
+  const ik = ikChannels(motion.ik ?? []);
+  result.ik = ik.reduce((total, channel) => total + channel.keys.length, 0);
+  for (const { path, keys } of [...channels, ...ik]) {
+    const maximum = path.startsWith('motion.ik[') ? MAX_KEYS_PER_TRACK : limits.maxKeyframesPerTrack;
+    const capacity = keyCapacity(result.total, keys.length, limits.maxKeyframes, maximum);
+    if (capacity.excess) result.firstOverflow ??= { path, count: keys.length, ...capacity };
+    result.total += keys.length;
+    result.largestTrack = Math.max(result.largestTrack, keys.length);
+    if (motion.duration !== undefined && !result.duplicate) {
+      const times = keys.map(key => ({ time: keyframeTime(key.time, motion.duration, path + '.time') }));
+      const index = repeatedTime(times);
+      if (index >= 0) result.duplicate = { path: `${path}[${index}].time`, time: times[index].time };
+    }
+  }
+  result.remaining = Math.max(0, limits.maxKeyframes - result.total);
+  result.excess = Math.max(0, result.total - limits.maxKeyframes);
+  return result;
+}
+
 export function sceneResources(recipe, sizes, large, maxCombinedBytes) {
   const tracks = recipe.motion?.tracks ?? [];
+  const motion = motionLimits(large);
+  const keyframeBudget = estimateKeys(recipe, motion);
   const placements = recipe.nodes.filter(node => node.asset);
   const measured = {
     recipeBytes: Buffer.byteLength(JSON.stringify(recipe)),
@@ -39,8 +81,8 @@ export function sceneResources(recipe, sizes, large, maxCombinedBytes) {
     placements: placements.length,
     animatedPlacements: placements.filter(node => node.asset.clip).length,
     tracks: tracks.length,
-    keyframes: tracks.reduce((total, track) => total + track.keyframes.length, 0),
-    keyframesPerTrack: tracks.reduce((maximum, track) => Math.max(maximum, track.keyframes.length), 0),
+    keyframes: keyframeBudget.total,
+    keyframesPerTrack: keyframeBudget.largestTrack,
   };
   const limits = {
     recipeBytes: large ? LARGE_SCENE.maxRecipeBytes : MIB,
@@ -48,9 +90,9 @@ export function sceneResources(recipe, sizes, large, maxCombinedBytes) {
     assets: large ? LARGE_SCENE.maxAssets : 32,
     placements: large ? LARGE_SCENE.maxPlacements : 512,
     animatedPlacements: 16,
-    tracks: large ? LARGE_SCENE.maxTracks : 128,
-    keyframes: large ? LARGE_SCENE.maxKeyframes : 2048,
-    keyframesPerTrack: large ? LARGE_SCENE.maxKeyframesPerTrack : 256,
+    tracks: motion.maxTracks,
+    keyframes: motion.maxKeyframes,
+    keyframesPerTrack: motion.maxKeyframesPerTrack,
   };
   const exceeded = Object.keys(limits).filter(key => measured[key] > limits[key]);
   const largest = [...sizes].sort((left, right) => right.bytes - left.bytes).slice(0, 5);
@@ -62,7 +104,9 @@ export function sceneResources(recipe, sizes, large, maxCombinedBytes) {
   if (exceeded.some(key => key !== 'assetBytes' && key !== 'animatedPlacements')) {
     advice.push(large ? 'Split the shot or reduce instances and animation keys.' : 'Use --large-scenes on or split the shot.');
   }
-  return { measured, limits, exceeded, largest, uniqueTriangles, textureMiB: Math.round(10 * textureMiB) / 10, advice };
+  if (keyframeBudget.duplicate) advice.push(`Use distinct times at ${keyframeBudget.duplicate.path}. Keep one final sample.`);
+  if (!keyframeBudget.complete) advice.push(keyframeBudget.unchecked);
+  return { measured, limits, exceeded, keyframeBudget, largest, uniqueTriangles, textureMiB: Math.round(10 * textureMiB) / 10, advice };
 }
 
 // Keep the browser protocol messages small, also for a single large GLB.

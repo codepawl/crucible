@@ -6,9 +6,9 @@ Short answers to the questions that came up most after the launch. Each answer l
 
 An open, optimized 3D engine that you run in your own pages. A scene is data: parts, geometry, materials and lights. You write it in JavaScript, or an AI agent edits it through MCP tools without writing engine code ([connect the MCP server](#connect-mcp)).
 
-## Is there a visual editor?
+## How do I edit and preview a scene?
 
-Yes. [Crucible Studio](https://studio.codepawl.com) runs in the browser, where you build and direct 3D scenes with AI. It edits the same scene recipe as the MCP tools.
+Edit the `.cru` file in code or with MCP tools. Use the local MCP preview to inspect the result.
 
 ## Why JavaScript, and why not Vulkan or DirectX?
 

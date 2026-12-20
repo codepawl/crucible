@@ -34,7 +34,7 @@ function baseRecipe({ geometries = [], nodes = [boxNode('a')], ...extra } = {}) 
 }
 
 const floor = boxNode('floor', { scale: [10, 0.2, 10], translation: [0, -0.1, 0] });
-const sea = { id: 'sea', type: 'mesh', base: { type: 'grid', segments: 8 }, stack: [{ op: 'ocean', windSpeed: 0.5, size: 50, seed: 4 }] };
+const sea = { id: 'sea', type: 'mesh', base: { type: 'grid', segments: 8 }, stack: [{ op: 'ocean', axis: 'z', windSpeed: 0.5, size: 50, seed: 4 }] };
 const seaNode = { id: 'water', geometry: 'sea', material: 'paint', scale: [50, 50, 1], rotation: [-0.7071068, 0, 0, 0.7071068] };
 
 // A recipe fragment that lists geometries and nodes adds them to the base scene; any other top-level field is kept.

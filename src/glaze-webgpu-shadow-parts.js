@@ -26,9 +26,9 @@ export function shadowPartKey(part, idFor) {
   return `${shadowStateOf(part)}${levels}`;
 }
 
-/** Whether a part draws a shadow when `castShadow` is unset: a shadow catcher does not, as on WebGL2. */
+/** Whether a part draws a shadow when `castShadow` is unset: a shadow catcher and additive light do not, as on WebGL2. */
 export function castsShadowByDefault(part) {
-  return part.castShadow ?? part.shadowCatcher !== true;
+  return part.castShadow ?? !(part.shadowCatcher === true || part.material?.alphaMode === 'add');
 }
 
 function validateShadowLods(part, deformed, alphaMode) {
@@ -85,7 +85,7 @@ export class WebGpuShadowLevels {
    * and a known map size the level follows the world size of one texel, so a tree far smaller than a texel uses its coarsest level.
    * Without culling the whole batch draws as it is. Returns the draw calls.
    */
-  draw(pass, batch, { lightMatrix, resolution, slot, culling, withUv }) {
+  draw(pass, batch, { lightMatrix, resolution, slot, culling, pixelError, withUv }) {
     const options = { withNormal: false, withUv };
     const instanceCount = batch.instanceCount;
     if (!culling || slot >= SHADOW_PASS_SLOTS) return this.drawEverything(pass, batch, options);
@@ -96,7 +96,7 @@ export class WebGpuShadowLevels {
     const texelsPerUnit = selectsLevels ? Math.hypot(lightMatrix[0], lightMatrix[4], lightMatrix[8]) * resolution / 2 : 0;
     const selection = selectInstances(this.selection, {
       instanceData: batch.instanceData, instanceCount, stride: WEBGPU_INSTANCE_FLOATS, bounds: batch.bounds,
-      levelErrors: selectsLevels ? this.levelErrors : [0], planes, viewProjection: lightMatrix, pixelsPerUnit: texelsPerUnit,
+      levelErrors: selectsLevels ? this.levelErrors : [0], planes, viewProjection: lightMatrix, pixelsPerUnit: texelsPerUnit, pixelError,
     });
     if (selection.visibleCount === 0) return 0;
     if (selection.isEverything) return this.drawEverything(pass, batch, options);

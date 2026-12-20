@@ -1,7 +1,7 @@
 /* The showcase page: one live scene at a time, picked with quiet icon+text tabs. */
 .showcase-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .showcase-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; }
-.showcase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.showcase-controls { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .showcase-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .site .showcase-controls button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 14px; background: transparent; color: var(--muted); font-size: 14px; }
 @media (hover: hover) {
@@ -197,19 +197,12 @@ body.site .atmosphere-vfx .icon { width: 13px; height: 13px; flex: none; }
   border-color: transparent;
   font-weight: 600;
 }
-.atmosphere-field select {
-  appearance: none;
-  min-height: 32px;
-  padding: 4px 32px 4px 10px;
-  border: 1px solid var(--showcase-chip-border);
-  border-radius: var(--radius);
-  background: rgba(254, 254, 253, .08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23fefefd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+.site .atmosphere-field .brand-select-trigger {
+  width: 100%;
   color: var(--showcase-chip-text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  background: var(--showcase-chip-subtle);
 }
-.atmosphere-field select option { color: CanvasText; background: Canvas; }
+.site .atmosphere-field .brand-select-trigger:hover { background: var(--showcase-chip-hover); }
 .atmosphere-actions { display: flex; justify-content: flex-end; }
 .site .atmosphere-reset {
   display: inline-flex;
@@ -370,6 +363,8 @@ body.site.showcase > main { grid-template-columns: minmax(0, 1fr); padding-botto
 body.site #community-email .icon { width: 15px; height: 15px; flex: none; }
 .showcase-cook-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .showcase-cook figure { margin: 0; display: grid; gap: 12px; }
+.showcase-cook figure > a { display: block; transition: opacity 160ms ease; }
+.showcase-cook figure > a:hover { opacity: 0.92; }
 .showcase-cook img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border: 0; border-radius: var(--media-round); background: var(--layer-oat); }
 .showcase-cook figcaption { display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
 .showcase-cook figcaption strong { color: var(--text); font-weight: 600; }
@@ -401,13 +396,26 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
 @media (max-width: 900px) {
   .showcase-cook-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 640px) {
-  /* The full scene names do not fit one row on a phone, so the tabs show short names; the row still scrolls if a font runs wide. */
+@media (min-width: 641px) {
+  .showcase-tabs { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .showcase-tabs button { justify-content: center; }
+}
+@media (min-width: 960px) {
+  .showcase-tabs { grid-template-columns: repeat(9, 1fr); }
   .showcase-tabs .scene-name { display: none; }
   .showcase-tabs .scene-short-name { display: inline; }
-  .showcase-controls, .showcase-tabs { flex-wrap: nowrap; max-width: 100%; min-width: 0; }
-  .showcase-controls { overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
-  .site .showcase-controls button { flex: none; padding: 6px 12px; font-size: 13.5px; }
+  .site .showcase-controls button { padding-inline: 6px; }
+}
+@media (max-width: 640px) {
+  /* Keep every scene visible without a horizontal swipe. */
+  .showcase-tabs .scene-name { display: none; }
+  .showcase-tabs .scene-short-name { display: inline; }
+  .showcase-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .showcase-controls { min-width: 0; }
+  .site .showcase-controls button { flex: none; padding: 6px 8px; font-size: 13.5px; }
+  @media (max-width: 405px) {
+    body.site .showcase-tabs .icon { display: none; }
+  }
   /* A 4:5 frame keeps the aircraft from being cropped to a sliver in portrait. */
   #showcase-viewport { height: auto; aspect-ratio: 4 / 5; max-height: 62vh; }
   #showcase-status[data-phase=rest] { left: 10px; top: 10px; max-width: calc(100% - 150px); }

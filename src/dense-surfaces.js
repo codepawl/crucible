@@ -27,6 +27,12 @@ const supported = new Set([
 ]);
 // Keep normalMap even on plain draws. It supplies specular antialiasing for the whole scene.
 const omitted = new Set(['baseMap', 'metallicRoughnessMap', 'occlusionMap', 'tangents', 'alphaMode']);
+// These features belong to other draws. A rigid batch without maps, a
+// snippet or a mirror can use the same material program in a richer scene.
+function localFeature(feature) {
+  return feature === 'morph' || feature === 'renderPass' || feature === 'waterReflection' ||
+    feature === 'emissiveMap' || /^s[0-9a-f]{8}$/.test(feature);
+}
 const MIN_DRAW_INDICES = 60000;
 
 export function bindSurfaceLights(backend, uniforms, lighting, environment, world) {
@@ -42,6 +48,8 @@ export function bindSurfaceLights(backend, uniforms, lighting, environment, worl
   backend.uniform3fv(uniforms.lightDirection, environment.lightDirection);
   backend.uniform3fv(uniforms.fogColor, environment.fogColor);
   backend.uniform1f(uniforms.fogDensity, environment.fogDensity);
+  backend.uniform1f(uniforms.fogStart, environment.fogStart ?? 0);
+  backend.uniform1f(uniforms.fogUnlit, environment.fogUnlit ? 1 : 0);
 }
 
 export function prepareDenseSurfaces(renderer) {
@@ -49,7 +57,7 @@ export function prepareDenseSurfaces(renderer) {
   if (!features?.has('instanced') || !features.has('vertexColors') || !features.has('normalMap') ||
       renderer.shadowCascades || renderer.clipPlaneCount || renderer.look || renderer.pixelGrid?.active ||
       (renderer.reversedDepth && !renderer.rasterCamera)) return null;
-  for (const feature of features) if (!supported.has(feature)) return null;
+  for (const feature of features) if (!supported.has(feature) && !localFeature(feature)) return null;
   if (renderer.densePrograms?.source !== renderer.program) {
     releaseDensePrograms(renderer);
     renderer.densePrograms = { source: renderer.program };
@@ -70,7 +78,7 @@ export function releaseDensePrograms(renderer) {
 
 function build(renderer, unlit) {
   const backend = renderer.backend;
-  const features = [...renderer.shaderFeatures].filter(feature => !omitted.has(feature));
+  const features = [...renderer.shaderFeatures].filter(feature => !omitted.has(feature) && !localFeature(feature));
   const vertex = createVertexShader(features);
   const camera = renderer.rasterCamera;
   const fragment = unlit ? unlitFragment : renderer.withViewTransform(createFragmentShader(features), 'main');
@@ -106,6 +114,7 @@ function bindFrame(renderer, variant, frame, environment) {
 
 // Check the committed tags, since one instanced draw can mix lit and unlit parts.
 export function denseVariant(batch, stride) {
+  if (batch.morph || batch.parts?.[0].material.snippet || batch.mapState[20]) return null;
   if (!batch.cullable || batch.alphaMode !== 'opaque' || batch.depthLayer || batch.flushOrder ||
       batch.indexCount * batch.instanceCount < MIN_DRAW_INDICES) return null;
   for (let i = 0; i < 5; i++) if (batch.mapState[i]) return null;
@@ -120,7 +129,7 @@ export function denseVariant(batch, stride) {
 
 export function drawDense(renderer, cache, batch, frame, environment, stride) {
   const key = denseVariant(batch, stride);
-  if (!key) return false;
+  if (!key || (key === 'unlit' && environment.fogUnlit)) return false;
   const original = renderer.uniforms;
   try {
     const variant = cache[key] ??= build(renderer, key === 'unlit');
@@ -130,8 +139,10 @@ export function drawDense(renderer, cache, batch, frame, environment, stride) {
       variant.bound = true;
     }
     renderer.uniforms = variant.uniforms;
+    renderer.drawingDenseSurface = true;
     renderer.drawAlphaBatch(batch, true, true);
   } finally {
+    renderer.drawingDenseSurface = false;
     renderer.uniforms = original;
     renderer.backend.useProgram(renderer.program);
   }

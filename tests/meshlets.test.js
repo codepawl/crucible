@@ -206,6 +206,14 @@ test('createWebGpuMeshletCuller dispatches compute workgroups and cleans up buff
 
   culler.dispose();
   assert.ok(createdBuffers.every(buffer => buffer.destroyed));
+  const handle = { backend: 'webgpu', gpuDevice: mockDevice, glContext: null };
+  const shared = createWebGpuMeshletCuller(handle, meshlets);
+  shared.cull(mockEncoder, { planes, eye: [0, 0, 5] });
+  assert.equal(calls.filter(entry => entry.kind === 'dispatch').length, 2);
+  shared.dispose();
+  assert.equal(createdBuffers.length, 12);
+  assert.ok(createdBuffers.every(buffer => buffer.destroyed));
+  assert.throws(() => createWebGpuMeshletCuller({ ...handle, backend: 'webgl2' }, meshlets), /GPUDevice/);
 });
 
 function createMockRenderer(part, { withMultiDraw = true } = {}) {

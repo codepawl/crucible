@@ -1,5 +1,5 @@
 // The scene's output: the picture size and frame rate a render of the scene is made at, and the length unit people work in. It lives in the recipe as
-// recipe.output, so Studio, a saved PNG and a render job all start from the same frame. A job may still pass its own size.
+// recipe.output, so a preview, a saved PNG and a render job all start from the same frame. A job may still pass its own size.
 import { MAXIMUM_JOB_FPS, MAXIMUM_JOB_PIXELS, MAXIMUM_JOB_SIDE } from './agent-scene-capabilities.js';
 
 export const SCENE_OUTPUT_LIMITS = Object.freeze({

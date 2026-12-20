@@ -1,7 +1,8 @@
+import { assertPublicHosts } from './helpers/public-hosts.js';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/studio-links.js';
+import { MCP_GUIDE_PATH, PORTFOLIO_URL } from '../src/site-links.js';
 import { applyChrome, CHROME_PAGES, FOOTERLESS_PAGES, renderFooter, renderHeader, THEME_COLOR_META } from '../scripts/site-chrome.mjs';
 
 function readPage(pageName) {
@@ -31,12 +32,11 @@ test('the top bar has the same links in the same order on every page with Portfo
   assert.ok(header.includes('<a class="button" href="/showcase">Open showcase</a>'), 'the top bar button should link to /showcase');
   assert.equal(linkLists[0].at(-1), '/showcase', 'Open showcase should be the last top bar link');
   assert.ok(!header.includes('data-codepawl-account'), 'the top bar must not carry an account slot');
-  assert.ok(!header.includes('accounts.codepawl.com'), 'the top bar must not load the account widget');
-  assert.ok(!header.includes('studio.codepawl.com'), 'the top bar must not link to retired Studio');
+  assertPublicHosts(header);
   assert.ok(!linkLists[0].some((href) => href.startsWith('/install')), 'the top bar must not link to the retired /install page');
 });
 
-test('the footer lists every public page and stays CodePawl-branded without licensing, Studio, or personal portfolio links', () => {
+test('the footer lists every public page and stays CodePawl-branded without licensing or personal portfolio links', () => {
   const footer = renderFooter();
   for (const href of ['/docs', '/recipes', '/showcase', '/changelog']) {
     assert.ok(footer.includes(`<a href="${href}">`), `${href} is missing from the footer`);
@@ -46,7 +46,7 @@ test('the footer lists every public page and stays CodePawl-branded without lice
   assert.ok(!footer.includes('>Install</a>'), 'the footer must not keep the retired Install link');
   assert.ok(!footer.includes('/pricing'), 'the engine footer has no Pricing link');
   assert.ok(!footer.includes('/licensing'), 'the engine footer has no Licensing link');
-  assert.ok(!footer.includes('studio.codepawl.com'), 'the engine footer has no Studio link');
+  assertPublicHosts(footer);
   assert.ok(!footer.includes(PORTFOLIO_URL), 'the footer must not carry the personal portfolio link');
   assert.ok(footer.includes('https://codepawl.com/benchmarks/one-brick'), 'One Brick link is missing from the footer');
   assert.ok(footer.includes('https://www.linkedin.com/company/codepawl/'), 'CodePawl LinkedIn link is missing from the footer');
@@ -112,20 +112,19 @@ function navEntries(source) {
   return anchors.map((anchor) => ({ href: anchor[1], label: anchor[2].split(/<[^>]*>/).join('').trim() }));
 }
 
-test('every site page shows Docs, Showcase and Changelog in that order with no Studio or account links', () => {
+test('every site page shows Docs, Showcase and Changelog in that order with no editor or account links', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => entry.href.startsWith('/'));
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries differ from the shared nav`);
     for (const entry of entries) {
-      assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html`);
-      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com');
-      assert.notEqual(new URL(entry.href, 'https://crucible.codepawl.com').hostname, 'accounts.codepawl.com');
+      assert.doesNotMatch(entry.href, /^\/?[^:/]*\.html(?:[?#]|$)/i);
+      assertPublicHosts(new URL(entry.href, 'https://crucible.codepawl.com').hostname);
     }
   }
   const footer = renderFooter();
   for (const [, href] of footer.matchAll(/href="([^"]+)"/g)) {
-    assert.notEqual(new URL(href, 'https://crucible.codepawl.com').hostname, 'studio.codepawl.com');
+    assertPublicHosts(new URL(href, 'https://crucible.codepawl.com').hostname);
   }
   assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });

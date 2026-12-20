@@ -1,3 +1,5 @@
+import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
+import { installInstanceOcclusion } from './render-occlusion.js';
 import './site-chrome.js';
 import { prepareParts } from './program-preparation.js';
 import './site.css';
@@ -18,7 +20,7 @@ const WATER_REFLECTION_OPTIONS = { updateEvery: 2 };
 import { renderCommunity } from './community-showcase.js';
 import { attachOrbitControls, createOrbitController, orbitFromCamera } from './site-controls.js';
 import { resolveRequestedScene } from './showcase-scene-request.js';
-import { createDownloadMeter, downloadBlob, inWholeWorldOrder, readByteLength, readPartRanks } from './showcase-download.js';
+import { createDownloadMeter, downloadBlob, downloadPackedModel, inWholeWorldOrder, readByteLength, readPartRanks } from './showcase-download.js';
 import {
   BLOOM_RANGE,
   DEFAULT_SCENE_HOURS,
@@ -41,19 +43,37 @@ const SCENE_LABELS = {
   airport: 'Airport ramp',
   hydro: 'Hydroelectric dam',
   port: 'Container port',
+  pagoda: 'Pagoda street',
+  garden: 'Moon gate garden',
+  tea: 'Tea by the window',
+  hillside: 'Hillside lane',
+  koi: 'Koi pond',
+  kyoto: 'Kyoto lantern path',
 };
-// A phone has room for three short names in one row; the full name stays the button's accessible name.
+// Use short labels when space is tight. Each button retains its full accessible name.
 const SCENE_SHORT_LABELS = {
   airport: 'Airport',
   hydro: 'Dam',
   port: 'Port',
+  pagoda: 'Pagoda',
+  garden: 'Garden',
+  tea: 'Tea',
+  hillside: 'Lane',
+  koi: 'Pond',
+  kyoto: 'Forest',
 };
 const SCENE_GLOWS = {
   airport: '#ff6a2b',
   hydro: '#0ea5e9',
   port: '#f59e0b',
+  pagoda: '#f59e0b',
+  garden: '#f59e0b',
+  tea: '#f59e0b',
+  hillside: '#f59e0b',
+  koi: '#f59e0b',
+  kyoto: '#f59e0b',
 };
-const SCENE_IDS = Object.keys(SCENE_LABELS);
+const SCENE_IDS = ['airport', 'hydro', 'port', 'pagoda', 'garden', 'kyoto', 'tea', 'hillside', 'koi'];
 const MIN_PITCH = 0.05;
 const MAX_PITCH = 1.45;
 const DEFAULT_MAX_DISTANCE_FACTOR = 3;
@@ -63,6 +83,12 @@ const MAX_SAMPLED_VERTICES_PER_PART = 4000;
 const KEY_MOVE_PER_SECOND = 0.6;
 
 const SCENE_ICONS = {
+  koi: '<path d="M2 12Q10 1 17 12Q10 23 2 12ZM17 12l5-5v10zM7 11h.2"/>',
+  hillside: '<path d="M2 21h5v-5h5v-5h5V6h5M3 13 14 2"/>',
+  tea: '<path d="M4 10h13v4a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h2a3 3 0 0 1 0 6h-2M8 3v3m5-3v3"/>',
+  garden: '<path d="M2 20h20M9 20a8 8 0 1 1 6 0M12 20v-9m0 5-3-3m3 1 3-3"/>',
+  pagoda: '<path d="M2 20h20M4 15h16L12 9zM5 9h14l-7-5zM12 2v2M7 15v5m10-5v5"/>',
+  kyoto: '<path d="M12 2v2M3 9l9-5 9 5H3Zm4 0v7h10V9m-5 0v7m-7 2h14m-9 0v4m4-4v4M7 22h10"/>',
   airport: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z"/>',
   hydro: '<path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M2 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M4 12 6 4h12l2 8M10 4v8M14 4v8"/>',
   port: '<path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 22V8M5 12H2a10 10 0 0 0 20 0h-3M8 10h8"/>',
@@ -127,6 +153,15 @@ let currentId = null;
 let loadingId = null;
 let loadingRequest = 0;
 let loadingAbort = null;
+let disposeScene;
+const sceneModules = {
+  pagoda: () => import('./showcase-pagoda.js'),
+  garden: () => import('./showcase-garden.js'),
+  tea: () => import('./showcase-tea.js'),
+  hillside: () => import('./showcase-hillside.js'),
+  koi: () => import('./showcase-koi.js'),
+};
+
 let scheduledFrame = 0;
 let lastFrameTimestamp = 0;
 let baseEnvironment = null;
@@ -152,7 +187,7 @@ function hasAnimatedWater(parts) {
 function shouldAnimateContinuously() {
   if (document.hidden) return false;
   if (continuousAnimation) return true;
-  return sceneHasAnimatedWater && !reducedMotionQuery?.matches;
+  return (sceneHasAnimatedWater || scene?.animation) && !reducedMotionQuery?.matches;
 }
 
 function createIcon(pathMarkup) {
@@ -243,6 +278,7 @@ function setupAtmosphereControls() {
   for (const mode of WEATHER_MODES) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.weather = mode;
     appendIconLabel(button, WEATHER_ICONS[mode], mode.charAt(0).toUpperCase() + mode.slice(1));
     button.addEventListener('click', () => {
@@ -260,6 +296,7 @@ function setupAtmosphereControls() {
   for (const toggle of VFX_TOGGLES) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.vfx = toggle.id;
     button.setAttribute('aria-pressed', 'false');
     appendIconLabel(button, VFX_ICONS[toggle.id], toggle.label);
@@ -329,6 +366,7 @@ function selectViewpoint(viewpointId) {
     applyAtmosphere();
   }
   activeViewpoint = preset.id;
+  scene.detailView = !preset.useHome;
   syncViewpointButtons();
   if (preset.useHome) {
     orbitController.reset({ immediate: reducedMotion });
@@ -357,6 +395,7 @@ function renderViewpoints(sceneId) {
   const buttons = list.map(item => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.viewpoint = item.id;
     button.setAttribute('aria-pressed', String(item.id === activeViewpoint));
     appendIconLabel(button, VIEWPOINT_ICONS[item.id], item.label);
@@ -489,7 +528,15 @@ function draw(timestamp = performance.now()) {
   }
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
-  renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
+  if (scene.animation && !reducedMotionQuery?.matches) {
+    const clip = scene.animation;
+    clip.time = (clip.time + deltaSeconds) % clip.duration;
+    clip.asset.applyAnimation(clip.time);
+    clip.advance?.(clip.time);
+    renderer.updateParts(clip.moving ?? clip.asset.parts);
+  }
+  tuneViewerResolution(renderer, false);
+  renderer.render({ ...cameraFrame(pose.eye), time: scene.clock ? scene.animation.time : timestamp / 1000, eye: pose.eye, target: pose.target });
   if ((pose.active || shouldAnimateContinuously()) && !document.hidden && canvasVisible) requestDraw();
 }
 
@@ -505,9 +552,25 @@ async function whilePreparing(task) {
   }
 }
 
+// Crop the portrait compositions on wide displays without exposing the edges of the sets.
+function cameraFrame(eye) {
+  const wide = currentId === 'kyoto' ? 76 : scene.landscape?.width;
+  if (!wide) return scene.frame;
+  if (currentId === 'tea' && scene.frame.effects.depthOfField) {
+    scene.frame.effects.depthOfField.focusDistance = Math.hypot(eye[0], eye[1] - 0.064, eye[2] - 0.01);
+  }
+  const aspect = canvas.width / canvas.height;
+  const fov = Math.min(scene.frame.fov, wide / Math.max(currentId === 'kyoto' ? 1 : 0.5, aspect));
+  if (!scene.landscape) return { ...scene.frame, fov };
+  const [x, y] = scene.frame.shift;
+  const blend = Math.max(0, Math.min(1, (aspect - 0.85) / 0.85));
+  const vertical = !scene.detailView ? y + blend * (scene.landscape.shift - y) : 0;
+  return { ...scene.frame, fov, shift: [x, vertical] };
+}
+
 function prepareCurrentFrame() {
   const pose = orbitController.step(0);
-  return renderer.prepareFrame({ ...scene.frame, time: performance.now() / 1000, eye: pose.eye, target: pose.target }, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
+  return renderer.prepareFrame({ ...cameraFrame(pose.eye), time: scene.clock ? scene.animation.time : performance.now() / 1000, eye: pose.eye, target: pose.target }, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
 }
 
 function requestDraw() {
@@ -543,6 +606,7 @@ function renderTabs() {
   for (const id of SCENE_IDS) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.classList.add('brand-button', 'sm', 'quiet');
     button.dataset.scene = id;
     appendIconLabel(button, SCENE_ICONS[id], SCENE_LABELS[id]);
     button.lastElementChild.className = 'scene-name';
@@ -596,9 +660,16 @@ async function finishWorld(world) {
     showStatus('loading', `Preparing the rest of ${SCENE_LABELS[world.id]}…`);
     const files = [{ parts: asset.parts, ranks: world.ranks }];
     const lightsPerPart = [asset.lights ?? {}];
+    let animation = null;
     for (const [index, model] of remainingModels.entries()) {
       const baseUrl = new URL('.', new URL(description.glbRest[index], location.href)).href;
       const remaining = await loadGltf(model, { baseUrl, sharedTextures, ...(description.gltfOptions ?? {}) });
+      if (description.id === 'kyoto') {
+        const { dressKyoto } = await import('./showcase-kyoto.js');
+        dressKyoto(remaining.parts);
+        const duration = remaining.animations[0]?.duration;
+        if (duration > 0) animation = { asset: remaining, duration, time: 0 };
+      }
       files.push({ parts: remaining.parts, ranks: await readPartRanks(model) });
       lightsPerPart.push(remaining.lights ?? {});
     }
@@ -626,6 +697,8 @@ async function finishWorld(world) {
       if (isCurrent()) await prepareCurrentFrame();
     });
     if (!isCurrent()) return;
+    scene.animation = animation;
+    if (animation) requestDraw();
     window.__showcase.complete = true;
     status.hidden = true;
   } catch (error) {
@@ -650,25 +723,34 @@ async function selectScene(id) {
   try {
     const description = await readDescription(id);
     const glbUrl = new URL(description.glb, location.href);
-    const skyUrl = new URL(description.hdri, location.href).href;
+    const skyUrl = description.hdri ? new URL(description.hdri, location.href).href : null;
     const previewUrl = description.hdriPreview ? new URL(description.hdriPreview, location.href).href : null;
     const remainingUrls = (description.glbRest ?? []).map(path => new URL(path, location.href).href);
-    const download = (url, type) => downloadBlob(url, { meter, name: url, type, signal: abort.signal });
+    const versions = new Map(Object.entries(description.assetVersions ?? {}).map(([path, version]) => [location.origin + path, version]));
+    const download = (url, type) => downloadBlob(url, { meter, name: url, type, signal: abort.signal, version: versions.get(url) });
     const loadSky = async url => {
       const blob = await download(url, 'image/vnd.radiance');
       return loadHdri(url, { ...(description.hdriOptions ?? {}), fetchImplementation: async () => new Response(blob) });
     };
-    meter.register(glbUrl.href);
-    meter.register(previewUrl ?? skyUrl);
-    // Files that load after the first frame register now with their sizes from a header request, so the total is known early.
+    const register = url => meter.register(url, versions.get(url)?.size);
+    register(glbUrl.href);
+    if (skyUrl) register(previewUrl ?? skyUrl);
+    // Only unstamped files that load after the first frame need HEAD to establish the total early.
     const laterUrls = [...remainingUrls, ...(previewUrl ? [skyUrl] : [])];
     for (const url of laterUrls) {
-      meter.register(url);
-      readByteLength(url, abort.signal).then(total => meter.setTotal(url, total), () => {});
+      register(url);
+      if (!versions.has(url)) readByteLength(url, abort.signal).then(total => meter.setTotal(url, total), () => {});
     }
-    const [model, map] = await Promise.all([
-      download(glbUrl.href, 'model/gltf-binary'),
-      loadSky(previewUrl ?? skyUrl),
+    const pieces = description.gzipParts?.map(path => new URL(path, location.href).href);
+    const irradianceUrl = description.irradiance && new URL(description.irradiance.url, location.href).href;
+    for (const url of pieces ?? []) register(url);
+    if (irradianceUrl) register(irradianceUrl);
+    const [model, map, lighting, module, passes] = await Promise.all([
+      pieces ? downloadPackedModel([glbUrl.href, ...pieces], download) : download(glbUrl.href, 'model/gltf-binary'),
+      skyUrl ? loadSky(previewUrl ?? skyUrl) : null,
+      irradianceUrl ? downloadPackedModel([irradianceUrl], download).then(blob => blob.arrayBuffer()) : null,
+      sceneModules[id]?.(),
+      description.postPasses ? Promise.all([import('./render-passes.js'), import('./user-pass.js'), import('./camera-effects.js')]) : null,
     ]);
     // The rest starts the moment the first part is in, so the link stays busy while the page decodes and draws it.
     const remainingDownloads = Promise.all([
@@ -678,13 +760,27 @@ async function selectScene(id) {
     remainingDownloads.catch(() => {});
     const sharedTextures = createSharedTextures();
     const asset = await loadGltf(model, { baseUrl: new URL('.', glbUrl).href, sharedTextures, ...(description.gltfOptions ?? {}) });
-    if (request !== loadingRequest) return;
+    if (request !== loadingRequest) {
+      asset.dispose();
+      return;
+    }
+    // A queued frame can fire while the next scene waits for its programs.
+    // Let draw() pause until both the renderer and its frame are ready.
+    scene = null;
     renderer?.dispose();
+    disposeScene?.();
+    disposeScene = null;
+    renderer = null;
     const rendererOptions = description.renderer ?? {};
     await loadViewTransformForRendererOptions(rendererOptions);
     if (request !== loadingRequest) return;
     // scene.json stores cascades as plain options; the renderer takes the cascade object built from them.
-    const environment = showcaseEnvironment(asset.lights, rendererOptions.environment, map);
+    const setup = module?.prepare(asset.parts, description, new Uint8Array(lighting));
+    disposeScene = () => {
+      setup?.dispose?.();
+      asset.dispose();
+    };
+    const environment = showcaseEnvironment(asset.lights, rendererOptions.environment, setup?.map ?? map);
     if (environment.volumeFog || environment.localVolumes?.length) {
       await import('./fog-shader.js');
       if (request !== loadingRequest) return;
@@ -693,14 +789,21 @@ async function selectScene(id) {
     // A scene that sets waterReflection mirrors itself in its largest flat, smooth surface (water or a polished floor).
     if (description.environment?.groundCover !== undefined) console.warn('environment.groundCover is drawn only by render-media.mjs --scene file; this page ignores it.');
     if (description.reflectionHdri !== undefined) console.warn('reflectionHdri is drawn only by render-media.mjs --scene file; this page reflects the lighting HDRI.');
-    const stagedParts = await applyShowcaseMaterials(asset.parts, description.materials);
+    if (id === 'kyoto') {
+      const { dressKyoto } = await import('./showcase-kyoto.js');
+      if (request !== loadingRequest) return;
+      dressKyoto(asset.parts);
+    }
+    const stagedParts = await applyShowcaseMaterials(setup?.parts ?? asset.parts, description.materials);
     if (request !== loadingRequest) return;
     const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
+      createGpuTimer,
       ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
       ...rendererOptions,
+      ...setup?.options,
       shadowCascades,
       environment,
       deferProgramLink: true,
@@ -708,22 +811,37 @@ async function selectScene(id) {
     showStatus('loading', `Preparing ${SCENE_LABELS[id]}…`);
     await renderer.programsReady();
     if (request !== loadingRequest) return;
-    const detachReflection = attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
+    installInstanceOcclusion(renderer);
+    const detachReflection = attachWaterReflection(renderer, reflection.surface, setup?.reflection ?? WATER_REFLECTION_OPTIONS);
+    if (passes) {
+      const [{ installRenderPasses }, { installUserPasses }, { installCameraEffects }] = passes;
+      installCameraEffects(renderer);
+      installRenderPasses(renderer);
+      installUserPasses(renderer);
+      renderer.userPasses.setAntialias('fxaa');
+      renderer.userPasses.set(description.postPasses);
+    }
     baseEffects = structuredClone(description.frame?.effects ?? {});
     scene = { frame: { exposure: description.exposure ?? 1, ...(description.frame ?? {}) } };
+    const duration = asset.animations?.[0]?.duration;
+    if (setup && duration > 0) {
+      scene.landscape = description.landscape;
+      scene.clock = true;
+      scene.animation = { asset, duration, time: 0, advance: setup.advance, moving: setup.moving };
+    }
     const initialPose = orbitFromCamera(description.eye, description.target);
-    orbitController.setLimits({ minDistance: 0.0001, maxDistance: 1e6, boundsMin: null, boundsMax: null });
+    orbitController.setLimits({ minPitch: description.minPitch ?? MIN_PITCH, minDistance: 0.0001, maxDistance: 1e6, boundsMin: null, boundsMax: null });
     orbitController.setHome(initialPose, { apply: true, immediate: true });
     syncOrbit();
     applyLimits(description, asset.parts, initialPose);
     Object.assign(homeView, orbitController.home());
     currentId = id;
     baseEnvironment = environment;
-    baseMap = map;
+    baseMap = setup?.map ?? map;
     atmosphereState = createAtmosphereState(id, baseEffects);
     if (atmosphereState.hour === undefined) atmosphereState.hour = DEFAULT_SCENE_HOURS[id] ?? 16;
     const initialAtmosphere = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState, baseEffects);
-    if (initialAtmosphere.needsCameraEffectsAddon) {
+    if (!passes && initialAtmosphere.needsCameraEffectsAddon) {
       const { installCameraEffects } = await import('./camera-effects.js');
       if (request !== loadingRequest) return;
       installCameraEffects(renderer);
@@ -763,6 +881,7 @@ async function selectScene(id) {
     setLoadingState(null);
     if (!staged) {
       status.hidden = true;
+      if (scene.animation) requestDraw();
       return;
     }
     progressLabel = `Loading the rest of ${SCENE_LABELS[id]}`;
@@ -785,6 +904,7 @@ attachOrbitControls(canvas, orbitController, {
       renderAtmosphereControls();
       applyAtmosphere();
     }
+    if (kind === 'reset' && scene) scene.detailView = false;
     const nextViewpoint = kind === 'reset' ? 'overview' : null;
     if (activeViewpoint !== nextViewpoint) {
       activeViewpoint = nextViewpoint;

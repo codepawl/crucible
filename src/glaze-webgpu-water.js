@@ -2,6 +2,7 @@
 // uniform block both read. The WGSL is src/glaze-webgpu-water-wgsl.js and the GLSL it follows is src/world-material-shader.js.
 // A renderer loads this module only when a part has the water tag, so every other scene skips it.
 import { WATER_FOAM_COLOR_DEFAULT, WATER_FOAM_VEIN_DEFAULTS, findWaterBody, waterRipplesUniform } from './water-body.js';
+import { waterCausticsUniform } from './water-caustics.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { WATER_BINDING, WATER_UNIFORM_VEC4S, WATER_VOLUME_COUNT, waterShaderParts } from './glaze-webgpu-water-wgsl.js';
@@ -35,6 +36,7 @@ const SLOT = Object.freeze({
   glintEdge: 9 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
   glintSparkle: 10 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
   glintLook: 11 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
+  caustics: WATER_UNIFORM_VEC4S - 1,
   rippleSource: 12 + RAMP_COLOR_SLOTS + WATER_VOLUME_COUNT + WATER_VOLUME_COUNT / 4,
 });
 
@@ -95,6 +97,7 @@ function setVec4(out, slot, x = 0, y = 0, z = 0, w = 0) {
 function packBody(out, body) {
   const volumes = body ? body.volumes : [];
   setVec4(out, SLOT.body, body?.level ?? 0, body?.turbidity ?? 0, body ? 1 : 0, volumes.length);
+  setVec4(out, SLOT.caustics, ...waterCausticsUniform(body?.caustics));
   setVec4(out, SLOT.absorption, ...(body?.absorption ?? [0, 0, 0]));
   volumes.forEach((volume, index) => {
     setVec4(out, SLOT.volumes + index, volume.minimumX, volume.minimumZ, volume.maximumX, volume.maximumZ);

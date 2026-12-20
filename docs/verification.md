@@ -11,26 +11,22 @@ The checks used Windows Chrome 154 through Playwright, an RTX 3060 through ANGLE
 | Explosion | The GPU pixel checksum returned to its original value after a 0 → 50 → 100 → 0 slider round trip. |
 | Allocation reuse | The shadow texture remained identical while the slider moved. |
 | Layers and export | Shell, interior and combined views worked. Exploded GLB translations matched the authored offsets. |
-| Studio controls | Finishes, keyboard orbit, reset, normals, auto orbit and downloads passed. |
 | Recovery | WebGL context loss and restoration passed without graphics errors. |
 | Nature | Daylight, wind, viewpoints, detail, water ripples, keyboard orbit and PNG download passed. |
 | Film | Out-of-order seeks reproduced ignition pixels. Playback, score loading, pause and mobile controls passed. |
-| Layout | Rendered studio, nature and film views were inspected at desktop and 320-pixel widths. |
+| Layout | Rendered nature and film views were inspected at desktop and 320-pixel widths. |
 | Reduced motion | Nature starts paused. Film playback waits for a click. |
 | Production | Vite built all three pages. Its large-chunk warning applies to the optional Three.js benchmark. |
 | Skills | Both entrypoints passed frontmatter, length and route validation. GPU and CPU export commands produced usable files. |
 
-The studio review found panels covering the model and missing spaces around mobile line breaks.
-Camera framing and HTML whitespace fixed those problems. The subsequent screenshots show the repaired views.
 Material tags use flat shader varyings because interpolated tags previously produced stripes on the floor.
-The current studio enables four MSAA samples, FXAA and specular filtering.
 
 ## Offline exports
 
 | Export | Output | Elapsed time | Estimated render memory | Observed Node RSS |
 | --- | --- | ---: | ---: | ---: |
-| GPU object studio image | 1920 × 1080 PNG | 1.68 s | 119.4 MiB | 124.0 MiB |
-| CPU object studio image | 640 × 360 PNG | 4.02 s | 22.7 MiB | 124.5 MiB |
+| GPU object image | 1920 × 1080 PNG | 1.68 s | 119.4 MiB | 124.0 MiB |
+| CPU object image | 640 × 360 PNG | 4.02 s | 22.7 MiB | 124.5 MiB |
 | GPU film, NVENC | 1280 × 720, 32 s, 24 FPS | 256.68 s | 61.9 MiB | 214.8 MiB |
 | CPU film trial, libx264 | 640 × 360, 2 s, 12 FPS | 7.33 s | 22.3 MiB | 157.5 MiB |
 

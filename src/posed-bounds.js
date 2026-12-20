@@ -2,7 +2,8 @@
 // reports for framing checks sits where the mesh was bound; a callout that aims at it needs where it is now.
 
 import { selectMorphSlots, MAX_MORPH_TARGETS } from './morph.js';
-import { posedVertexPositions } from './skinning.js';
+import { skinnedWorldPositions } from './skinning-pose.js';
+import { vec3 } from 'gl-matrix';
 
 function morphedPositions(part) {
   const { positions, morphTargets } = part.geometry;
@@ -19,10 +20,18 @@ function morphedPositions(part) {
   return moved;
 }
 
-function worldPositionsOf(part) {
-  const geometry = part.geometry;
-  if (!(part.morph && geometry.morphTargets)) return posedVertexPositions(part);
-  return posedVertexPositions({ ...part, geometry: { ...geometry, positions: morphedPositions(part) } });
+export function worldPositionsOf(part) {
+  const { geometry, matrix, skin } = part;
+  const positions = part.morph && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
+  if (skin?.jointMatrices && geometry.skinIndices && geometry.skinWeights) {
+    return skinnedWorldPositions({ ...geometry, positions }, matrix, skin.jointMatrices);
+  }
+  const world = Float32Array.from(positions);
+  for (let offset = 0; offset < world.length; offset += 3) {
+    const point = world.subarray(offset, offset + 3);
+    vec3.transformMat4(point, point, matrix);
+  }
+  return world;
 }
 
 /** The axis-aligned world bounds { min, max } of a drawn part with its current skin palette and morph weights applied. */

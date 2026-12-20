@@ -66,6 +66,18 @@ test('a skinned part is measured in its drawn pose, a rigid part keeps its scene
   assert.deepEqual(drawn.find(bounds => bounds.name === 'crate'), scene.worldBounds().find(bounds => bounds.name === 'crate'));
 });
 
+test('contact inspection follows a skinned bar without publishing the scratch pose', () => {
+  const scene = createAgentScene(recipeWith());
+  const pair = { from: 'bar', to: 'crate', relation: 'touch' };
+  const sample = frame => scene.inspect({ measure: { kind: 'contacts', fps: 1, startFrame: frame, endFrame: frame, pairs: [pair] } }).measure.pairs[0];
+  const palette = scene.parts[0].skin.jointMatrices.slice();
+  const rest = sample(0);
+  const bent = sample(1);
+  assert.equal(bent.checked, 1);
+  assert.ok(bent.maxDeviation < rest.maxDeviation);
+  assert.deepEqual(scene.parts[0].skin.jointMatrices, palette);
+});
+
 test('a morphed part is measured with its current shape key weights', () => {
   const recipe = {
     format: 'crucible.scene', schemaVersion: 1,

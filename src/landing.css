@@ -1,6 +1,4 @@
-/* The home page: OpenAI Minimal Gallery hero composer, visual mosaic, and live Crucible 3D pour story. Colours come from
-   src/site-tokens.css (crisp light / warm soft paper and deep charcoal, Molten as the one accent). Every rule sits under
-   .landing, so nothing here reaches the other pages. */
+/* Home page styles use the shared site tokens. */
 
 html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing {
@@ -45,203 +43,8 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   justify-content: center;
   gap: 10px;
 }
-.landing .stage-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.landing .stage-tabs button {
-  padding: 7px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--fg);
-  font: 500 13px/1 var(--body);
-  cursor: pointer;
-}
-.landing .stage-tabs button[aria-selected="true"] {
-  background: var(--button-bg);
-  border-color: var(--button-bg);
-  color: var(--button-fg);
-}
-.landing .stage-viewport {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--card);
-  border: 1px solid var(--line);
-}
-.landing .stage-viewport img,
-.landing .stage-viewport .stage-iframe {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-  border: 0;
-}
-.landing .stage-overlay {
-  position: absolute;
-  inset: auto 0 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
-  color: var(--site-button-fg);
-}
-.landing .stage-overlay-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.landing .prompt-hero {
-  position: relative;
-  padding: clamp(56px, 8vw, 108px) var(--side-right) clamp(40px, 6vw, 72px) var(--side-left);
-}
-.landing .prompt-hero-inner {
-  position: relative;
-  z-index: 1;
-  max-width: 760px;
-  margin: 0 auto;
-  text-align: center;
-}
-.landing .prompt-hero h1 {
-  margin: 0 0 36px;
-  font: var(--heading-weight) clamp(36px, 4.4vw, 48px)/1.12 var(--display);
-  letter-spacing: var(--display-tracking);
-  text-wrap: balance;
-}
-.landing .composer-card {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 12px 12px 12px 18px;
-  border: 1px solid var(--edge);
-  border-radius: var(--plate-round);
-  background: color-mix(in srgb, var(--site-surface-elevated) 84%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04), 0 18px 40px rgba(0, 0, 0, 0.08);
-  text-align: left;
-  transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
-}
-.landing .composer-card:focus-within {
-  border-color: var(--fg);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04), 0 18px 40px rgba(0, 0, 0, 0.08), 0 0 0 3px color-mix(in srgb, var(--fg) 14%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .landing .composer-card {
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.50);
-  }
-  :root:not([data-theme="light"]) .landing .composer-card:focus-within {
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.50), 0 0 0 3px color-mix(in srgb, var(--fg) 18%, transparent);
-  }
-}
-[data-theme="dark"] .landing .composer-card {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.50);
-}
-[data-theme="dark"] .landing .composer-card:focus-within {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.50), 0 0 0 3px color-mix(in srgb, var(--fg) 18%, transparent);
-}
-.landing .composer-textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 38px;
-  border: 0;
-  padding: 7px 2px;
-  resize: none;
-  field-sizing: content;
-  max-height: 200px;
-  background: transparent;
-  color: var(--fg);
-  font: 400 16px/1.5 var(--body);
-  outline: none;
-}
-.landing .composer-textarea::placeholder { color: var(--site-muted-soft); }
-.landing .composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.landing .composer-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.landing .composer-modes {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.landing .composer-mode,
-.landing .composer-mode:hover,
-.landing .composer-mode[aria-pressed='true'] {
-  color: var(--fg);
-  background: var(--card);
-  border-color: var(--edge);
-  font-weight: 600;
-}
-.landing .composer-send {
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--button-bg);
-  color: var(--button-fg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  cursor: pointer;
-  transition: opacity 180ms var(--ease-out), background-color 180ms var(--ease-out), transform 140ms var(--ease-out);
-}
-.landing .composer-send:hover { background: var(--button-bg-hover); opacity: 1; }
-.landing .composer-send:active { transform: scale(0.96); }
-.landing .prompt-starters {
-  margin-top: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-.landing .starter-btn {
-  padding: 8px 15px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--soft);
-  font: 400 13.5px/1.2 var(--body);
-  cursor: pointer;
-  transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
-}
-.landing .starter-btn:hover { color: var(--fg); border-color: var(--fg); }
-.landing .prompt-starters { transition: opacity 180ms var(--ease-out), visibility 180ms; }
-.landing .prompt-starters[data-idle="false"] { opacity: 0; visibility: hidden; }
-/* On a phone the starters sit in one row that scrolls sideways, bleeding to the screen edges. */
-@media (max-width: 600px) {
-  .landing .prompt-starters {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-inline: calc(-1 * var(--side-left)) calc(-1 * var(--side-right));
-    padding-inline: var(--side-left) var(--side-right);
-    scroll-padding-inline: var(--side-left);
-    scroll-snap-type: x proximity;
-  }
-  .landing .prompt-starters::-webkit-scrollbar { display: none; }
-  .landing .starter-btn { flex: none; scroll-snap-align: start; white-space: nowrap; }
-}
 
-/* OpenAI Asymmetric Visual Mosaic & 3-Column Strips */
+/* Scene gallery */
 .landing .mosaic-section { padding-top: 0; }
 .landing .mosaic {
   display: grid;
@@ -529,6 +332,9 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
 .landing .shot img, .landing .shot canvas, .landing .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .landing .shot canvas { image-rendering: pixelated; }
 .landing .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 1080px) {
+  .landing .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .landing .fine { font-size: 13px; color: var(--soft); max-width: 90ch; }
 .landing .lede { max-width: 62ch; font-size: 15px; color: var(--soft); }
 .landing .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; align-items: start; }

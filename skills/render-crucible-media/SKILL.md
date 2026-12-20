@@ -48,7 +48,8 @@ Skip completed checks. With an approved preview, current revision and working se
 - With a reference, keep `scene_restore` available. Check `visualReview.selected` for the chosen pass. A rejected draft can still be saved as an editable scene.
 - Inspect the first, middle and last frames and both sides of each cut. Check the full pan for cropped labels.
 - Render the timeline to see callouts. Read `metrics.diagnostics` and watch the lines, targets and text through motion.
-- Compare `metrics.renderer` and `metrics.rendererFallback`. The backend alone cannot identify the API.
+- Compare `metrics.renderer` and `metrics.rendererFallback` on matched frames with the same encoder. Keep the GLB, shape keys and material settings.
+- A shape key can use WebGPU. Check live vertex updates and nondefault `specular` separately on the running build.
 - For renderer comparisons, motion jitter, narration, loops and timeline settings read [production](references/production.md).
 - In a checkout run `node scripts/check-preview.mjs <still or clip>` before sharing look changes. Inspect any exposure or shimmer failures.
 - Keep live jobs separate. Never stop another session's process.

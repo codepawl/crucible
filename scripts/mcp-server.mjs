@@ -466,6 +466,8 @@ const environment = z.strictObject({
   skyBottom: color.optional(),
   fogColor: color.optional(),
   fogDensity: bounded(0, 10).nullable().optional().describe('Null (what scene_export_recipe writes) leaves the fog density to the setup.'),
+  fogStart: bounded(0, 1e6).optional(),
+  fogUnlit: z.boolean().optional(),
   volumeFog: volumeFog.optional().describe('Light-shaft fog; needs HDR.'),
   localVolumes: z.array(openRecord).max(8).optional().describe('Up to 8 absorbing and emitting volumes; fields in scene_capabilities localVolumes.'),
   liquid: liquidOptics.optional().describe('Optics for materials tagged liquid or foam.'),

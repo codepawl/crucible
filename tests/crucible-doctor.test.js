@@ -352,10 +352,14 @@ test('checkBuiltInAiReadiness validates active provider keys, flags missing/unkn
     });
     assert.equal(unconfigured.id, 'built-in-ai');
     assert.equal(unconfigured.status, 'info');
-    assert.match(unconfigured.fix, /crucible auth login/);
+    assert.match(unconfigured.fix, /crucible providers list/);
+    const keyOnly = checkBuiltInAiReadiness({
+      homeDirectory,
+      environment: { CRUCIBLE_CONFIG_DIR: configDir, OPENAI_API_KEY: 'unused' },
+    });
+    assert.equal(keyOnly.status, 'info');
 
     await mkdir(configDir, { recursive: true });
-    await writeFile(join(configDir, 'auth.json'), JSON.stringify({ accessToken: 'secret-oauth-jwt-value' }));
     await writeFile(join(configDir, 'providers.json'), JSON.stringify({
       defaultProvider: 'partner',
       providers: {
@@ -412,13 +416,11 @@ test('checkBuiltInAiReadiness validates active provider keys, flags missing/unkn
       },
     });
     assert.equal(configured.status, 'ok');
-    assert.match(configured.detail, /Crucible OAuth session/);
     assert.match(configured.detail, /default provider "partner"/);
     assert.match(configured.detail, /1 custom provider\(s\) \(partner\)/);
     assert.match(configured.detail, /OPENROUTER_API_KEY/);
     assert.match(configured.detail, /TOGETHER_API_KEY/);
     const serialized = JSON.stringify(configured);
-    assert.equal(serialized.includes('secret-oauth-jwt-value'), false);
     assert.equal(serialized.includes('secret-openrouter-value'), false);
     assert.equal(serialized.includes('secret-partner-value'), false);
     assert.equal(serialized.includes('secret-together-value'), false);

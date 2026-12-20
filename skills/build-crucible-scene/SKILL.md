@@ -52,6 +52,9 @@ Start the MCP server without a checkout using `npx --package @codepawlhq/crucibl
 Choose `--tools core` for basic edits, `modeling` for modifiers or `export` for GLB and web bundles. Respect the host's tool selection.
 If the server lacks a tool, name the limit and offer a supported path. Never rebuild an open scene to emulate an edit.
 
+- For motion, use `estimateOnly: true` first. Check `keyframeBudget` if present. Keep impact times and one final key.
+- `scene_inspect` gives node IDs, bounds, diagnostics and revision. If `scene_capabilities` lists `contacts`, check moving pairs with `measure.kind: "contacts"`. Review failures and report unchecked frames.
+
 ## Protect the scene
 
 1. Pass the correct `sessionId` when several scenes are open. Use `scene_checkpoint` before risky changes.

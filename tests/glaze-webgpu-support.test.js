@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { RENDER_PASS_NAMES } from '../src/agent-scene-capabilities.js';
 import { createCascadedShadows } from '../src/cascaded-shadows.js';
 import { ENVIRONMENT_FIELDS } from '../src/agent-look.js';
 
@@ -26,7 +27,7 @@ function identifiers(text) {
 function rendererOptionNames() {
   const constructorLine = rendererSource.split('\n').find(line => line.includes('constructor(canvas, parts, {'));
   const destructure = constructorLine.slice(constructorLine.indexOf('{ batching'), constructorLine.lastIndexOf('} = {}'));
-  return unique(identifiers(destructure).filter(name => /^[a-z][A-Za-z]+$/.test(name) && !['null', 'true', 'false'].includes(name)));
+  return unique(identifiers(destructure).filter(name => /^[a-z]\w*$/.test(name) && !['null', 'true', 'false'].includes(name)));
 }
 
 function fieldNames(source, pattern) {
@@ -37,10 +38,10 @@ function frameFieldNames() {
   const renderFrame = rendererSource.slice(rendererSource.indexOf('  renderFrame(frame) {'));
   const destructured = renderFrame.match(/const \{([^}]*)\} = frame;/)[1];
   return unique([
-    ...identifiers(destructured).filter(name => /^[a-z][A-Za-z]+$/.test(name) && name !== 'false'),
-    ...fieldNames(rendererSource, /\bframe\??\.([A-Za-z]+)/g),
-    ...fieldNames(read('camera.js'), /\bframe\??\.([A-Za-z]+)/g),
-    ...fieldNames(read('seamless-loop.js'), /\bframe\??\.([A-Za-z]+)/g),
+    ...identifiers(destructured).filter(name => /^[a-z]\w*$/.test(name) && name !== 'false'),
+    ...fieldNames(rendererSource, /\bframe\??\.([A-Za-z_]\w*)/g),
+    ...fieldNames(read('camera.js'), /\bframe\??\.([A-Za-z_]\w*)/g),
+    ...fieldNames(read('seamless-loop.js'), /\bframe\??\.([A-Za-z_]\w*)/g),
   ]);
 }
 
@@ -62,15 +63,15 @@ test('every frame field the WebGL2 render path reads is allowed or refused with 
 });
 
 test('every material and part field the WebGL2 renderer reads is classified', () => {
-  const materials = fieldNames(rendererSource, /\b[mM]aterial\??\.([A-Za-z]+)/g);
-  const parts = fieldNames(rendererSource, /\b(?:part|parts\[0\])\??\.([A-Za-z]+)/g);
+  const materials = fieldNames(rendererSource, /\b[mM]aterial\??\.([A-Za-z_]\w*)/g);
+  const parts = fieldNames(rendererSource, /\b(?:part|parts\[0\])\??\.([A-Za-z_]\w*)/g);
   assertClassified('material fields', materials, WEBGPU_MATERIAL_RULES);
   assertClassified('part fields', parts, WEBGPU_PART_RULES);
 });
 
 function environmentKeyNames() {
   const sources = ['renderer.js', 'lighting.js', 'wetness.js', 'agent-look.js'].map(read);
-  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z]+)/g));
+  const readKeys = sources.flatMap(source => fieldNames(source, /\benvironment\??\.([A-Za-z_]\w*)/g));
   return unique([...readKeys, ...ENVIRONMENT_FIELDS]).filter(name => name !== 'length' && name !== 'js');
 }
 
@@ -80,13 +81,33 @@ test('every environment key the renderer, the lighting state and the recipe reso
   assertClassified('environment keys', names, WEBGPU_ENVIRONMENT_RULES);
 });
 
-test('environments carrying wetness, puddles or a frame overlay are refused', () => {
-  for (const environment of [{ wetness: 0.5 }, { puddles: { coverage: 0.3 } }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
+test('environments carrying puddles or a frame overlay are refused', () => {
+  for (const environment of [{ wetness: 0.5, puddles: { coverage: 0.3 } }, { puddles: { coverage: 0.3, from: 'height' } }, { puddles: { coverage: 0.3 } }, { frameOverlay: { text: [{ text: 'TITLE' }] } }]) {
     const verdict = supportsWebGpuGlazeScene([plainPart], { environment });
-    assert.equal(verdict.supported, false, Object.keys(environment)[0]);
+    assert.equal(verdict.supported, false, Object.keys(environment).join());
     assert.match(verdict.reason, /\(#\d{4}\)$/);
   }
   assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { fogDensity: 0.02, fogColor: [0.4, 0.5, 0.6], wetness: 0, sky: {} } }).supported, true);
+});
+
+test('wet ground draws on WebGPU and standing water stays on WebGL2 (#4363)', () => {
+  for (const wetness of [0.2, 0.5, 1]) {
+    assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { wetness } }).supported, true, String(wetness));
+    assert.equal(supportsWebGpuGlazeFrame({ environment: { wetness } }).supported, true, String(wetness));
+  }
+  const puddled = supportsWebGpuGlazeFrame({ environment: { wetness: 0.8, puddles: { coverage: 0.5 } } });
+  assert.equal(puddled.supported, false);
+  assert.match(puddled.reason, /puddles .*\(#4363\)$/);
+});
+
+test('a rainy frame stays on WebGL2, which draws the streaks, the splashes and the wet ground they make (#4363)', () => {
+  for (const rain of [{}, { intensity: 0.6, wetness: 0.8 }, { intensity: 0.4, wetness: null }]) {
+    const result = supportsWebGpuGlazeFrame({ environment: { rain } }, { hdr: true });
+    assert.equal(result.supported, false, JSON.stringify(rain));
+    assert.match(result.reason, /^rain .*\(#4363\)$/);
+    assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { rain } }).supported, false, JSON.stringify(rain));
+  }
+  for (const rain of [undefined, null, false]) assert.equal(supportsWebGpuGlazeFrame({ environment: { rain } }).supported, true, String(rain));
 });
 
 test('cascaded sun shadows draw on WebGPU (#4362)', () => {
@@ -94,6 +115,32 @@ test('cascaded sun shadows draw on WebGPU (#4362)', () => {
   assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades }).supported, true);
   // The environment count only picks the renderer option upstream (effectiveShadowCascades), so it is not refused either.
   assert.equal(supportsWebGpuGlazeScene([plainPart], { shadowCascades: cascades, environment: { shadowCascades: 3, sunAngularRadius: 0.02 } }).supported, true);
+});
+
+test('each render pass has a WebGPU decision, including the composed wireframe pass', () => {
+  const passes = [
+    'albedo', 'normal', 'emission', 'depth', 'objectId', 'diffuse', 'glossy', 'shadow', 'ao', 'mist', 'position',
+    'velocity', 'uv', 'transmission', 'volume', 'environment', 'cryptomatte', 'aov', 'roughness', 'metallic', 'lighting', 'wireframe',
+  ];
+  assert.deepEqual([...RENDER_PASS_NAMES].sort(), passes.sort(), 'Classify each new render pass on WebGPU or link its open issue');
+  for (const pass of passes) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], pass });
+    assert.equal(verdict.supported, false, pass);
+    assert.match(verdict.reason, /\(#4364\)$/, pass);
+  }
+});
+
+test('renderer tuning refusals point to the renderer options issue', () => {
+  for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
+    assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
+  }
+});
+
+test('nonmetallic specular strength, tint and index of refraction can use WebGPU', () => {
+  for (const specular of [0, 0.5, 1, 2, 4]) {
+    const material = { ...plainPart.material, specular, specularColor: [0.8, 0.4, 0.2], ior: 1.8 };
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, true);
+  }
 });
 
 test('every refused entry names the issue that will port it', () => {
@@ -142,7 +189,15 @@ test('options outside the allowlist are refused with the issue that ports them',
   assert.equal(supportsWebGpuGlazeScene([plainPart], { exactFrames: true }).supported, true, 'WebGPU builds its pipelines synchronously, so every frame is exact');
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
-  assert.match(unknown.reason, /\(#4359\)/);
+  assert.match(unknown.reason, /\(#4350\)/);
+});
+
+test('GLB placement ownership leaves the renderer choice to the geometry and material', () => {
+  const placed = { ...plainPart, name: 'model/0', group: 'model' };
+  assert.equal(supportsWebGpuGlazeScene([placed]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).supported, true);
+  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, anisotropy: 0.4 } }]).reason, /anisotropy/);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, unknownFeature: true }]).supported, false);
 });
 
 test('materials, parts and environments outside the allowlist are refused', () => {
@@ -161,7 +216,9 @@ test('opaque water draws on WebGPU, and the water features it does not draw yet 
   const water = { ...plainPart.material, tag: 'water', waterPreset: 'sea', absorption: [0.4, 0.06, 0.02], turbidity: 0.4, ripples: { strength: 0.6 }, foamEdge: 'hard', foamWidth: 1.2, foamColor: [1, 0.9, 0.8], foamVeins: { amount: 0.5 }, waterRamp: { colors: ['#000000', '#ffffff'] }, waterGlint: { sparkle: { density: 0.3 } } };
   assert.deepEqual(supportsWebGpuGlazeScene([{ ...plainPart, material: water }]), { supported: true, reasons: [], reason: null });
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], target: [0, 0, 0], time: 2, waterRipple: [1, 0, 2], rippleTime: 1.5 }).supported, true);
-  const refused = [{ contactFoam: {} }, { caustics: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
+  const litWater = { ...water, caustics: { intensity: 2, speed: 1, scale: 0.5, depthFade: 0.25 } };
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: litWater }]).supported, true);
+  const refused = [{ contactFoam: {} }, { waterReflection: {} }, { alphaMode: 'blend', opacity: 0.6 }];
   for (const extra of refused) {
     const verdict = supportsWebGpuGlazeScene([{ ...plainPart, material: { ...water, ...extra } }]);
     assert.equal(verdict.supported, false, Object.keys(extra)[0]);
@@ -243,18 +300,20 @@ test('a reflection probe draws on WebGPU and a malformed one is refused with #43
 });
 
 test('frames carrying fields the WebGPU renderer does not read are refused', () => {
-  const numeric = new Set(['fade', 'monochrome']);
-  for (const field of ['pass', 'fade', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput', 'monochrome', 'cinematic']) {
-    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: numeric.has(field) ? 0.5 : {} });
+  for (const field of ['pass', 'wind', 'reflectionTarget', 'outputFramebuffer', 'linearOutput']) {
+    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], [field]: {} });
     assert.equal(verdict.supported, false, field);
     assert.match(verdict.reason, /\(#\d{4}\)$/, field);
   }
-  const refusedEffects = { motionBlur: { shutter: 0.2 }, bloom: { strength: 1, keepHue: true } };
-  for (const [effect, value] of Object.entries(refusedEffects)) {
-    const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { [effect]: value } });
-    assert.equal(verdict.supported, false, effect);
-    assert.match(verdict.reason, /\(#4361\)$/, effect);
+});
+
+test('frame colour controls need HDR except for a flat clear colour (#4361)', () => {
+  for (const frame of [{ fade: 0.5 }, { monochrome: 0.25 }, { cinematic: true }, { effects: { bloom: { strength: 1, keepHue: true } } }]) {
+    assert.equal(supportsWebGpuGlazeFrame(frame, { hdr: true }).supported, true);
+    assert.match(supportsWebGpuGlazeFrame(frame, { hdr: false }).reason, /hdr: true.*#4361/);
   }
+  const neutral = { fade: 0, monochrome: 0, cinematic: false, flatBackground: [0, 0.2, 1] };
+  assert.equal(supportsWebGpuGlazeFrame(neutral, { hdr: false }).supported, true);
 });
 
 test('bloom, the colour grade, vignette, grain and dither are drawn by the WebGPU post pass (#4361)', () => {
@@ -283,6 +342,23 @@ test('ambient occlusion is drawn on WebGPU and needs an hdr renderer like the ot
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { ambientOcclusion: 0, ambientOcclusionRadius: 2 } }, { hdr: false }).supported, true, 'an occlusion that is off needs no HDR target');
 });
 
+test('camera motion blur is drawn on WebGPU, and the per-object blur stays on WebGL2 with #4364 (#4361)', () => {
+  const previousCamera = { eye: [0.2, 1, 3] };
+  const blurred = { eye: [0, 1, 3], previousCamera, effects: { motionBlur: { shutter: 0.2 } } };
+  assert.deepEqual(supportsWebGpuGlazeFrame(blurred, { hdr: true }), { supported: true, reasons: [], reason: null });
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2 } } }, { hdr: true }).supported, true, 'a shutter with no earlier camera passes through');
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0 } } }, { hdr: false }).supported, true, 'a shutter that is off needs no HDR target');
+  const hdrless = supportsWebGpuGlazeFrame(blurred, { hdr: false });
+  assert.equal(hdrless.supported, false);
+  assert.match(hdrless.reason, /effects\.motionBlur is drawn by the WebGPU post pass, which needs hdr: true \(#4361\)$/);
+  const objects = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { motionBlur: { shutter: 0.2, objects: 1 } } }, { hdr: true });
+  assert.equal(objects.supported, false);
+  assert.match(objects.reason, /object motion blur.*\(#4364\)$/);
+  const motion = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], previousCamera, objectMotion: { delta: [] }, effects: { motionBlur: { shutter: 0.2 } } }, { hdr: true });
+  assert.equal(motion.supported, false);
+  assert.match(motion.reason, /\(#4364\)$/);
+});
+
 test('depth of field needs an hdr renderer like the other post effects (#4361)', () => {
   const verdict = supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { depthOfField: { blur: 0.5 } } }, { hdr: false });
   assert.equal(verdict.supported, false);
@@ -303,4 +379,38 @@ test('a drawn post effect needs an hdr renderer', () => {
   assert.equal(verdict.supported, false);
   assert.match(verdict.reason, /hdr: true \(#4361\)$/);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], effects: { bloom: { strength: 0 }, saturation: 1 } }, { hdr: false }).supported, true);
+});
+
+test('nearest mip selection can run on WebGPU when the sampler needs no anisotropy', () => {
+  const image = { width: 4, height: 4 };
+  const map = { image, minFilter: 9985, colorSpace: 'linear' };
+  for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap', 'detailNormalMap']) {
+    const parts = [{ ...plainPart, material: { ...plainPart.material, [field]: map } }];
+    assert.equal(supportsWebGpuGlazeScene(parts, { maxAnisotropy: 1 }).supported, true, field);
+    assert.match(supportsWebGpuGlazeScene(parts, { maxAnisotropy: 2 }).reason, /LINEAR_MIPMAP_NEAREST/);
+    parts[0].material[field] = { ...map, magFilter: 9728 };
+    assert.equal(supportsWebGpuGlazeScene(parts).supported, true, field);
+  }
+  for (const maxAnisotropy of [0, 1.5, 17, null, '2']) {
+    assert.match(supportsWebGpuGlazeScene([plainPart], { maxAnisotropy }).reason, /maxAnisotropy/);
+  }
+});
+
+test('UV1 needs one pair per vertex on every geometry that the material draws', () => {
+  const geometry = { ...plainPart.geometry, lightUvs: new Float32Array(6) };
+  const descriptor = { image: { width: 2, height: 2 }, uvChannel: 1 };
+  for (const field of ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']) {
+    const material = { ...plainPart.material, [field]: descriptor };
+    const part = { ...plainPart, geometry, material };
+    assert.equal(supportsWebGpuGlazeScene([part]).supported, true, field);
+    assert.equal(supportsWebGpuGlazeScene([{ ...part, lods: [{ geometry }] }]).supported, true, field);
+    for (const patch of [
+      { geometry: { ...geometry, lightUvs: new Float32Array(4) } },
+      { lods: [{ geometry: plainPart.geometry }] },
+      { material: { ...material, [field]: { ...descriptor, uvChannel: 2 } } },
+      { material: { ...material, boxMapScale: 1 } },
+    ]) {
+      assert.match(supportsWebGpuGlazeScene([{ ...part, ...patch }]).reason, /#4360/);
+    }
+  }
 });

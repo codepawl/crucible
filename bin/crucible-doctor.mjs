@@ -16,10 +16,9 @@ import {
   repairClientConfigs,
   resolveClientTarget,
 } from './crucible-doctor-clients.mjs';
-import { BUILT_IN_PROVIDERS, DEFAULT_PROVIDER_NAME } from './crucible-ai-providers.mjs';
+import { BUILT_IN_PROVIDERS, resolveConfigDirectory } from './crucible-ai-providers.mjs';
 import { MCP_TOOL_PRESET_NAMES } from './crucible-mcp-flags.mjs';
 import { defaultPacksFolder } from './crucible-pack-folder.mjs';
-import { resolveConfigDirectory } from './crucible-auth-store.mjs';
 import { readMcpStatus } from './crucible-mcp-status.mjs';
 import { startUpdateCheck, updateCachePath, updateCheckDisabled } from './crucible-update-check.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -30,7 +29,6 @@ const REQUIRED_SKILL_NAMES = Object.freeze(['build-crucible-scene', 'render-cruc
 const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', 'playwright-core']);
 const AI_KEY_ENV_NAMES = Object.freeze([
   ...new Set([
-    'CRUCIBLE_AGENT_TOKEN',
     'CRUCIBLE_AI_API_KEY',
     ...Object.values(BUILT_IN_PROVIDERS).map(provider => provider.apiKeyEnv).filter(Boolean),
   ]),
@@ -784,16 +782,14 @@ function readJsonQuietly(filePath) {
   }
 }
 
-/** Check whether built-in `crucible agent` auth or provider routing credentials are ready (never logs secrets). */
+/** Check whether built-in `crucible agent` provider credentials are ready (never logs secrets). */
 export function checkBuiltInAiReadiness({
   environment = process.env,
   platform = process.platform,
   homeDirectory = homedir(),
 } = {}) {
   const configDirectory = resolveConfigDirectory({ environment, platform, homeDirectory });
-  const authSession = readJsonQuietly(join(configDirectory, 'auth.json'));
   const providersConfig = readJsonQuietly(join(configDirectory, 'providers.json'));
-  const hasOAuthToken = typeof authSession?.accessToken === 'string' && authSession.accessToken.trim().length > 0;
   const customProvidersMap = providersConfig?.providers && typeof providersConfig.providers === 'object' && !Array.isArray(providersConfig.providers)
     ? providersConfig.providers
     : {};
@@ -804,7 +800,7 @@ export function checkBuiltInAiReadiness({
   const configuredEnvNames = AI_KEY_ENV_NAMES.filter(name => typeof environment?.[name] === 'string' && environment[name].trim().length > 0);
   const envProvider = typeof environment?.CRUCIBLE_AI_PROVIDER === 'string' ? environment.CRUCIBLE_AI_PROVIDER.trim() : '';
   const envBaseUrl = typeof environment?.CRUCIBLE_AI_BASE_URL === 'string' ? environment.CRUCIBLE_AI_BASE_URL.trim() : '';
-  const activeName = envProvider || (defaultProvider && defaultProvider !== DEFAULT_PROVIDER_NAME ? defaultProvider : null);
+  const activeName = envProvider || (envBaseUrl ? null : defaultProvider);
 
   if (activeName) {
     const activeProfile = BUILT_IN_PROVIDERS[activeName] ?? customProvidersMap[activeName] ?? null;
@@ -818,7 +814,7 @@ export function checkBuiltInAiReadiness({
         fix: `Run "npx crucible providers list" or add it with "npx crucible providers add ${activeName} --base-url <url> --api-key-env <VAR>".`,
       };
     }
-    const requiresApiKey = !activeProfile.managedProxy && activeProfile.auth !== 'none';
+    const requiresApiKey = activeProfile.auth !== 'none';
     const expectedEnv = typeof activeProfile.apiKeyEnv === 'string' ? activeProfile.apiKeyEnv.trim() : '';
     const hasProviderKey = Boolean(expectedEnv && typeof environment?.[expectedEnv] === 'string' && environment[expectedEnv].trim().length > 0);
     const hasGlobalFallback = Boolean(typeof environment?.CRUCIBLE_AI_API_KEY === 'string' && environment.CRUCIBLE_AI_API_KEY.trim().length > 0);
@@ -832,16 +828,13 @@ export function checkBuiltInAiReadiness({
         title: 'Built-in AI CLI and routing',
         detail: `Active provider "${activeName}" is missing ${expectedEnv}.`,
         impact: `crucible agent fails when routing to "${activeName}" until ${expectedEnv} is set.`,
-        fix: `Set ${exportHint}, or switch back with "npx crucible providers default ${DEFAULT_PROVIDER_NAME}".`,
+        fix: `Set ${exportHint}, or choose another provider with "npx crucible providers default <name>".`,
       };
     }
   }
 
   const sources = [];
-  if (hasOAuthToken) {
-    sources.push('Crucible OAuth session');
-  }
-  if (defaultProvider && defaultProvider !== DEFAULT_PROVIDER_NAME) {
+  if (defaultProvider) {
     sources.push(`default provider "${defaultProvider}"`);
   }
   if (customProviderNames.length > 0) {
@@ -857,7 +850,7 @@ export function checkBuiltInAiReadiness({
     sources.push(`env keys: ${configuredEnvNames.join(', ')}`);
   }
 
-  if (sources.length > 0) {
+  if (activeName || envBaseUrl) {
     return {
       id: 'built-in-ai',
       status: 'ok',
@@ -873,7 +866,7 @@ export function checkBuiltInAiReadiness({
     title: 'Built-in AI CLI and routing',
     detail: 'Not configured (optional for external MCP clients)',
     impact: null,
-    fix: 'Run "npx crucible auth login" for 250 free credits, or configure a provider with "npx crucible providers list".',
+    fix: 'Run "npx crucible providers list" to choose a provider.',
   };
 }
 

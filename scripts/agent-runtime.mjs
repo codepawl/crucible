@@ -1064,7 +1064,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     });
   }
 
-  // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  // Hosts that show the scene read the branches from a file next to it; a failed write never fails the tool.
   // A scene change makes the branches stale, so the file is written again after it.
   const mirroredBranchNames = new Map();
   async function mirrorBranches(sessionId, names) {
@@ -1533,6 +1533,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const deviceTiers = () => tierReport({ backend });
       return {
         scene: { ...AGENT_SCENE_CAPABILITIES,
+          contacts: 'scene_inspect measure:{kind:"contacts",fps:24,startFrame:0,endFrame:23,pairs:[{from:"sheet",to:"floor",relation:"clear",tolerance:0.0001}]}. Up to 8 pairs and 240 consecutive frames inclusive. clear checks crossing or containment, touch checks surface gap, attached checks local fromPoint/toPoint (default origins). Metres. Check complete and unchecked, then use each failing pair’s review in scene_review shots.',
+          keyframeBudget: 'Before creating a scene call scene_create with recipe and estimateOnly:true. keyframeBudget reports remaining, excess, firstOverflow (path, count, available, excess), duplicate times and IK keys. Check complete before relying on the counts.',
           ...(largeScenes ? {
             motionLimits: { maxTracks: LARGE_SCENE.maxTracks, maxKeyframesPerTrack: LARGE_SCENE.maxKeyframesPerTrack, maxKeyframes: LARGE_SCENE.maxKeyframes, maxDuration: 30 },
             placedAssets: AGENT_SCENE_CAPABILITIES.placedAssets.replace('512 placements, 32 different', '4096 placements, 96 different'),

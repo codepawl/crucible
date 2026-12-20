@@ -38,27 +38,27 @@
 <!-- /site-chrome:header -->
     <main id="content" class="viewer-main">
       <canvas id="viewport" tabindex="0" aria-label="Silverwater valley. Drag or use arrow keys to orbit; scroll or use plus and minus to zoom. Click the water to make a ripple."></canvas>
-      <div class="tools"><button id="save-image"><svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 3a.6.6 0 0 1 .6.6v8.15l2.78-2.77a.6.6 0 1 1 .84.84l-3.8 3.8a.6.6 0 0 1-.84 0l-3.8-3.8a.6.6 0 0 1 .84-.84l2.78 2.77V3.6A.6.6 0 0 1 10 3ZM4.2 15.6a.6.6 0 0 1 .6-.6h10.4a.6.6 0 1 1 0 1.2H4.8a.6.6 0 0 1-.6-.6Z"/></svg>Save PNG</button></div>
+      <div class="tools"><button class="brand-button sm secondary" id="save-image"><svg class="icon" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 3a.6.6 0 0 1 .6.6v8.15l2.78-2.77a.6.6 0 1 1 .84.84l-3.8 3.8a.6.6 0 0 1-.84 0l-3.8-3.8a.6.6 0 0 1 .84-.84l2.78 2.77V3.6A.6.6 0 0 1 10 3ZM4.2 15.6a.6.6 0 0 1 .6-.6h10.4a.6.6 0 1 1 0 1.2H4.8a.6.6 0 0 1-.6-.6Z"/></svg>Save PNG</button></div>
       <div class="landscape-title panel">
         <h1>Silverwater valley</h1>
         <p>A living valley built from shared geometry</p>
       </div>
       <div class="dock panel">
         <section class="landscape-controls" aria-label="Landscape controls">
-          <div class="demo-presets group" role="group" aria-label="Light presets"><button data-daylight="1">Day</button><button data-daylight="0.5">Golden hour</button><button data-daylight="0.08">Dusk</button></div>
+          <div class="demo-presets group" role="group" aria-label="Light presets"><button class="brand-button sm secondary" data-daylight="1">Day</button><button class="brand-button sm secondary" data-daylight="0.5">Golden hour</button><button class="brand-button sm secondary" data-daylight="0.08">Dusk</button></div>
           <label class="view-control" for="viewpoint">View
-            <select id="viewpoint"></select>
+            <select class="brand-select" id="viewpoint"></select>
           </label>
           <label class="range-control" for="daylight"><span>Light <output id="daylight-value">Day</output></span>
-            <input id="daylight" type="range" min="0" max="1" step="0.01" value="1" aria-label="Daylight, from dusk to day" />
+            <input class="brand-range" id="daylight" type="range" min="0" max="1" step="0.01" value="1" aria-label="Daylight, from dusk to day" />
           </label>
           <label class="range-control" for="wind"><span>Wind <output id="wind-value">Gentle</output></span>
-            <input id="wind" type="range" min="0" max="1" step="0.01" value="0.35" />
+            <input class="brand-range" id="wind" type="range" min="0" max="1" step="0.01" value="0.35" />
           </label>
           <label for="detail">Detail
-            <select id="detail"><option value="low">Low</option><option value="balanced" selected>Balanced</option><option value="high">High</option></select>
+            <select class="brand-select" id="detail"><option value="low">Low</option><option value="balanced" selected>Balanced</option><option value="high">High</option></select>
           </label>
-          <button id="motion" aria-pressed="false">Pause motion</button>
+          <button class="brand-button sm secondary" id="motion" aria-pressed="false">Pause motion</button>
         </section>
         <div class="status-row">
           <p class="hint">Drag to explore, click the water</p>

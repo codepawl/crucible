@@ -379,3 +379,14 @@ test('loadFur brings the GPU solver with the rest of the fur', async () => {
   assert.equal(fur.createFurSolver, createFurSolver);
   assert.equal(typeof fur.poseFur, 'function');
 });
+
+test('the fur solver shares the WebGL2 handle and keeps its textures on that context', () => {
+  const { simulation } = smallFur();
+  const solver = createFurSolver(simulation);
+  const glContext = recordingContext();
+  const handle = { backend: 'webgl2', glContext, gpuDevice: null };
+  assert.equal(solver.step(handle, 1 / 30), simulation);
+  assert.equal(solver.textures(handle).guides, solver.textures({ context: glContext }).guides);
+  assert.throws(() => solver.step({ ...handle, backend: 'webgpu' }, 1 / 30), /no WebGL2 context/);
+  solver.dispose();
+});

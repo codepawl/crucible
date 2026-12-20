@@ -91,6 +91,15 @@ function manifoldInput(module, mesh, faceIdOffset, propertyCount) {
   return input;
 }
 
+function readSolid(module, input, label, operation) {
+  try {
+    return new module.Manifold(input);
+  } catch (error) {
+    if (error?.constructor?.name !== 'ManifoldError') throw error;
+    throw new RangeError(`The solver rejected the ${label} for ${operation} (${error.message}). Check for open edges and inconsistent winding with mesh_inspect. For a closed primitive, check that the MCP build matches manifold-3d 4.0.0.`);
+  }
+}
+
 function solverError(module, manifold, label) {
   const status = manifold.status();
   if (status === 'NoError' || status === module.ErrorStatus?.NoError || status === 0) return null;
@@ -332,9 +341,9 @@ export function meshBoolean(mesh, cutter, operation, { cutTag } = {}) {
     resources.push(inputA);
     const inputB = manifoldInput(module, cutter, mesh.faceCount, propertyCount);
     resources.push(inputB);
-    const solidA = new module.Manifold(inputA);
+    const solidA = readSolid(module, inputA, 'mesh', operation);
     resources.push(solidA);
-    const solidB = new module.Manifold(inputB);
+    const solidB = readSolid(module, inputB, 'cutter', operation);
     resources.push(solidB);
     const problem = solverError(module, solidA, 'The mesh') ?? solverError(module, solidB, 'The cutter');
     if (problem) throw new RangeError(problem);

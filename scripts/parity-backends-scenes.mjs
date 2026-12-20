@@ -12,10 +12,23 @@ function plainPbrScene() {
   return recipe;
 }
 
+function tintedShadowScene() {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) Object.assign(material, { alphaMode: 'blend', opacity: 0.9 });
+  return recipe;
+}
+
 function plainMetalScene() {
   const recipe = plainPbrScene();
   recipe.environment = { ...recipe.environment, viewTransform: 'aces', lightDirection: [-0.4, 0.8, 0.5], keyColor: [3, 2.8, 2.5], fillIntensity: 0.4 };
   recipe.camera = { ...recipe.camera, eye: [-2.2, 1.4, 3.2] };
+  return recipe;
+}
+
+function aerialFogScene() {
+  const recipe = plainPbrScene();
+  recipe.materials[0].tag = 'unlit';
+  recipe.environment = { ...recipe.environment, fogStart: 4, fogDensity: 0.8, fogUnlit: true, fogColor: [0.6, 0.7, 1] };
   return recipe;
 }
 
@@ -54,6 +67,17 @@ function depthOfFieldPlainScene() {
 function ambientOcclusionPlainScene(strength, radius) {
   const recipe = plainPbrScene();
   recipe.effects = { ...recipe.effects, ambientOcclusion: strength, ambientOcclusionRadius: radius };
+  return recipe;
+}
+
+function specularScene(weight) {
+  const recipe = plainPbrScene();
+  for (const material of recipe.materials) {
+    if (material.id === 'ceramic' || material.id === 'graphite') {
+      Object.assign(material, { specular: weight, specularColor: [1, 0.4, 0.15], ior: 1.8, metallic: 0, roughness: 0.24 });
+    }
+  }
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
   return recipe;
 }
 
@@ -146,6 +170,18 @@ function cascadeScene({ count, sunAngularRadius, eye, tintedCaster = false, stud
   return recipe;
 }
 
+// Wet ground (#4363). The graphite plinth is the road: rough, dark and facing up, so it takes the grit, the stone tilt and the
+// cavity shading; the ceramic is too light for any of it and the metals stay dry. The close camera sees the plinth top at about
+// 1 mm a pixel, where all three stone octaves draw.
+const PLINTH_CLOSE_CAMERA = Object.freeze({ eye: [0.95, 0.62, 1.25], target: [0.55, 0.16, 0.45] });
+
+function wetScene({ wetness, close = false }) {
+  const recipe = plainPbrScene();
+  recipe.environment = { ...recipe.environment, wetness };
+  if (close) recipe.camera = { ...recipe.camera, ...PLINTH_CLOSE_CAMERA };
+  return recipe;
+}
+
 // Light linking (#4362). The sun, a warm point light and a spot light each light only some parts of the rig, so the picture shows each bit of the part mask:
 // the sun reaches the plinth and the swatch tray, the warm light the left half and the spot light the cradle, drum and ring. `sunUnlinked` leaves the sun on every part.
 const LINK_GROUND = ['plinth', 'swatch-tray', 'swatch-0', 'swatch-1', 'swatch-2', 'swatch-3'];
@@ -226,6 +262,15 @@ function waterPondScene() {
   return recipe;
 }
 
+// Look under the opaque sheet so the bed, rather than the top of the water, fills the frame.
+function causticPond(intensity) {
+  const recipe = waterPondScene();
+  recipe.materials[0].caustics = { intensity, scale: 0.55, speed: 0.8, depthFade: 0.3 };
+  recipe.nodes[0].castShadow = false;
+  recipe.camera = { ...recipe.camera, eye: [2.4, -0.18, 2.6], target: [0, -0.68, 0] };
+  return recipe;
+}
+
 // Sky visibility (#4490): the pond as a stone slab that casts no shadow, seen from beside it and a little below its top. The floor
 // sky trace darkens the bank under the slab through geometry.skyVisibility, which the ambient light and the fill lights read.
 function stoneSheetScene() {
@@ -250,6 +295,47 @@ function areaLightScene({ sunOff = false, portal = false, linked = false } = {})
       { position: [0, 2.8, -2.5], direction: [0, 0.3, 1], width: 3, height: 1, color: [1, 1, 1], intensity: 20, ...(portal ? { portal: true } : {}) },
     ],
   };
+  return recipe;
+}
+
+function profileScene(kind) {
+  const recipe = areaLightScene({ sunOff: true });
+  if (kind !== 'spot') {
+    recipe.environment.areaLights[0].ies = 'batwing';
+    recipe.environment.areaLights[1].ies = 'narrow-spot';
+  } else {
+    recipe.environment.areaLights = [];
+  }
+  if (kind !== 'area') {
+    recipe.environment.spotLights = [{
+      position: [0, 2.8, 1.6], direction: [0, -1, -0.5], angle: 1, intensity: 36,
+      color: [1, 0.7, 0.35], ies: { angles: [0, 12, 32, 75], candela: [0, 5, 1, 0] },
+    }];
+  }
+  return recipe;
+}
+
+// Additive and overlay parts (#4363). Two glowing additive panels cross in front of the rig, where they add over each other and
+// over a blended blue sheet, and cast no shadow. The overlay variant turns the depth test off, so a blended sheet and an additive
+// panel behind the drum and the core still draw on top, after every depth-tested part, as WebGL2 orders them. The effects
+// variant keeps the default bloom and adds ambient occlusion, which read the frame the panels draw into.
+function translucentPanelScene({ overlay = false, effects = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.materials.push(
+    { id: 'glow-warm', color: [1, 0.55, 0.2], metallic: 0, roughness: 0.6, emission: 1.6, emissiveColor: [1, 0.5, 0.2], alphaMode: 'add', opacity: 0.55 },
+    { id: 'glow-cool', color: [0.25, 0.6, 1], metallic: 0, roughness: 0.6, emission: 1.2, emissiveColor: [0.3, 0.6, 1], alphaMode: 'add', opacity: 0.7 },
+    { id: 'tint', color: [0.2, 0.35, 0.9], metallic: 0, roughness: 0.3, alphaMode: 'blend', opacity: 0.45 },
+  );
+  if (overlay) for (const material of recipe.materials.slice(-3)) material.depthTest = false;
+  const panel = (id, material, translation, scale) => ({ id, parent: 'rig', geometry: 'slab', material, translation, scale });
+  recipe.nodes.push(
+    panel('glow-a', 'glow-warm', overlay ? [-0.3, 0.55, -0.5] : [0.15, 0.55, 0.62], [0.9, 0.42, 0.02]),
+    panel('glow-b', 'glow-cool', overlay ? [-0.75, 0.75, -0.4] : [0.5, 0.72, 0.7], [0.7, 0.36, 0.02]),
+    panel('tint-sheet', 'tint', overlay ? [-0.2, 0.45, -0.7] : [-0.05, 0.48, 0.78], [0.8, 0.5, 0.02]),
+  );
+  // Close on the panels, so a wrong blend or order covers enough of the frame to show in the mean FLIP.
+  recipe.camera = { ...recipe.camera, eye: [1.1, 0.95, 2.2], target: [-0.1, 0.5, 0] };
+  if (effects) recipe.effects = { exposure: 1.06, ambientOcclusion: 0.8, ambientOcclusionRadius: 0.5 };
   return recipe;
 }
 
@@ -347,8 +433,10 @@ function morphedBoxScene() {
 const PLAIN_SCENES = Object.freeze([
   { name: 'default-bloom', recipe: defaultBloomScene },
   { name: 'grade-vignette-grain', recipe: gradedScene },
+  { name: 'aerial-fog', recipe: aerialFogScene },
   { name: 'plain-pbr', recipe: plainPbrScene },
   { name: 'plain-pbr-aces-side-light', recipe: plainMetalScene },
+  { name: 'blend-tinted-shadows', recipe: tintedShadowScene },
   { name: 'pattern-box-mapped', recipe: patternScene },
   { name: 'plain-pbr-depth-of-field', recipe: depthOfFieldPlainScene },
   { name: 'plain-pbr-ambient-occlusion', recipe: () => ambientOcclusionPlainScene(0.8, 0.5) },
@@ -357,6 +445,8 @@ const PLAIN_SCENES = Object.freeze([
   // The frame before this one looks at the model from close, so the exposure steps from its value and the adapt path runs, not the snap.
   { name: 'plain-pbr-auto-exposure-adapting', recipe: () => autoExposureScene({ key: 0.12, speed: 1 }), warmup: { time: -0.5, eye: [-0.5, 0.8, 1.1], target: [0, 0.3, 0] } },
   { name: 'plain-pbr-auto-exposure-centre', recipe: () => autoExposureScene({ key: 0.12, metering: 'centre-weighted' }) },
+  { name: 'dielectric-tint', recipe: () => specularScene(2) },
+  { name: 'dielectric-off', recipe: () => specularScene(0) },
   { name: 'plain-pbr-clear-coat', recipe: clearCoatScene },
   { name: 'plain-pbr-clear-coat-studio', recipe: () => clearCoatScene({ studio: true }) },
   { name: 'plain-pbr-clear-coat-hdri', recipe: () => clearCoatScene({ hdri: 'studio-softbox' }) },
@@ -368,6 +458,9 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'subsurface', recipe: subsurfaceScene },
   { name: 'subsurface-back-lit', recipe: () => subsurfaceScene({ backLit: true }) },
   { name: 'subsurface-studio', recipe: () => subsurfaceScene({ studio: true, backLit: true }) },
+  { name: 'spot-profile', recipe: () => profileScene('spot') },
+  { name: 'area-profile', recipe: () => profileScene('area') },
+  { name: 'mixed-profiles', recipe: () => profileScene('mixed') },
   { name: 'area-lights', recipe: areaLightScene },
   { name: 'blend-order', recipe: blendOrderScene },
   { name: 'blend-order-rig', recipe: () => blendRigScene({ shadows: false }) },
@@ -390,16 +483,29 @@ const PLAIN_SCENES = Object.freeze([
   { name: 'thin-glass', recipe: thinGlassScene },
   { name: 'thin-glass-studio', recipe: () => thinGlassScene({ studio: true }) },
   { name: 'thin-glass-hdri', recipe: () => thinGlassScene({ hdri: 'studio-softbox' }) },
+  { name: 'additive-panels', recipe: translucentPanelScene },
+  { name: 'overlay-panels', recipe: () => translucentPanelScene({ overlay: true }) },
+  { name: 'additive-panels-bloom-ao', recipe: () => translucentPanelScene({ effects: true }) },
   { name: 'water-plain', recipe: () => waterScene({ plain: true }), time: WATER_TIME },
   { name: 'water-foam-ripples', recipe: () => waterScene(), time: WATER_TIME },
   { name: 'water-ramp', recipe: () => waterScene({ ramp: true }), time: WATER_TIME },
   { name: 'water-glint', recipe: () => waterScene({ glint: true }), time: WATER_TIME },
   { name: 'water-pond', recipe: waterPondScene },
+  { name: 'water-caustics', recipe: () => causticPond(4), patch: () => ({ frame: { time: WATER_TIME } }) },
+  { name: 'water-caustics-off', recipe: () => causticPond(0), patch: () => ({ frame: { time: WATER_TIME } }) },
   { name: 'sky-visibility-under-slab', recipe: stoneSheetScene },
+  { name: 'wet-damp', recipe: () => wetScene({ wetness: 0.35 }) },
+  { name: 'wet-soaked-close', recipe: () => wetScene({ wetness: 1, close: true }) },
+]);
+
+// Wet ground on mapped surfaces: a UV colour map gives the road its stone heights from its tone, and the relief reads it at the shifted UV.
+const WET_TEXTURE_SCENES = Object.freeze([
+  { name: 'wet-tex-colour-close', textures: 'tex-colour', recipe: () => wetScene({ wetness: 0.8, close: true }) },
+  { name: 'wet-tex-height-close', textures: 'tex-height', recipe: () => wetScene({ wetness: 0.9, close: true }) },
 ]);
 
 // The plain scene with procedural texture maps (scripts/parity-backends-textures.js): one scene per map, and one with all five.
-const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-detail', 'tex-detail-only', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
+const TEXTURE_SCENES = Object.freeze(['tex-colour', 'tex-normal', 'tex-normal-tangents', 'tex-metal-rough', 'tex-occlusion', 'tex-emissive', 'tex-light', 'tex-uv1-mask', 'tex-uv1-mixed', 'tex-uv1-baked', 'tex-detail', 'tex-detail-only', 'tex-detail-tangents', 'tex-detail-only-tangents', 'tex-height-detail', 'tex-all', 'tex-height', 'tex-box-mask', 'tex-box-blend', 'tex-blend']);
 
 // Clip planes (#4362). The rig stands 1 m tall, so a plane at 0.55 m cuts the core, the drum and the ring open and their shadows with them.
 // `clip-part-planes` also gives the drum planes of its own, which replace the renderer's, and exempts the core with an empty list.
@@ -410,8 +516,77 @@ const CLIP_PART_PLANES = [{ normal: [0.7071, 0, 0.7071], constant: 0.3 }, { norm
 // and the shadow draws from it. Its shadow differs from the part's own, so a backend that picks another level shows a different picture.
 const BOX_SHADOW_PARTS = ['drum', 'brass-ring', 'core'];
 
+// Camera motion blur (#4361) on the plain scene. The frame carries the camera of an earlier instant, as a clip or the MCP preview samples it,
+// and the pass smears each pixel toward where its world point was then. The slide moves the eye sideways, so near parts streak further
+// than far ones, and the turn only pans, so the whole frame smears alike and the longest streaks hit the limit.
+const SLIDE_METRES = 0.4;
+
+function slidePatch() {
+  const eye = plainPbrScene().camera.eye.map((value, axis) => (axis === 0 ? value - SLIDE_METRES : value));
+  return { frame: { previousCamera: { eye } } };
+}
+
+function turnPatch() {
+  return { frame: { previousCamera: { target: [0.9, 0.5, 0] } } };
+}
+
+function motionBlurScene({ depthOfField = false } = {}) {
+  const recipe = plainPbrScene();
+  recipe.effects = { ...recipe.effects, motionBlur: { shutter: 0.2 }, ...(depthOfField ? { depthOfField: { blur: 0.8, focusDistance: 4.9 } } : {}) };
+  return recipe;
+}
+
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
+  {
+    name: 'transparent-grade',
+    recipe: gradedScene,
+    patch: () => ({
+      rendererOptions: { transparent: true, world: false, ground: false },
+      frame: { fade: 0.32, monochrome: 0.5 },
+      partFields: [{ names: ['drum', 'brass-ring'], materialFields: { alphaMode: 'blend', opacity: 0.45 } }],
+    }),
+  },
+  {
+    name: 'transparent-hdri',
+    recipe: () => clearCoatScene({ hdri: 'studio-softbox' }),
+    patch: () => ({
+      rendererOptions: { transparent: true, ground: false },
+      partFields: [{ names: ['drum'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }],
+    }),
+  },
+  { name: 'terrain-clipped', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] }, partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
+  { name: 'terrain-grain', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { tag: 'terrain' } }] }) },
+  { name: 'moss-cover', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['plinth', 'drum'], materialFields: { moss: 0.63 } }] }) },
+  {
+    name: 'terrain-and-moss',
+    recipe: plainPbrScene,
+    patch: () => ({ partFields: [
+      { names: ['plinth'], materialFields: { tag: 'terrain' } },
+      { names: ['drum', 'swatch-tray', 'swatch-1'], materialFields: { moss: 0.7, mossColor: [0.14, 0.23, 0.035] } },
+    ] }),
+  },
+  { name: 'frame-flat-background', recipe: plainPbrScene, patch: () => ({ frame: { flatBackground: [0.04, 0.16, 0.32] } }) },
+  { name: 'frame-dip-black', recipe: gradedScene, patch: () => ({ frame: { fade: 1 } }) },
+  { name: 'frame-fade-monochrome', recipe: gradedScene, patch: () => ({ frame: { fade: 0.42, monochrome: 0.85 } }) },
+  { name: 'frame-cinematic', recipe: gradedScene, patch: () => ({ frame: { cinematic: true } }) },
+  {
+    name: 'bloom-keep-hue',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const neon = recipe.materials.find(material => material.emissiveColor);
+      neon.emissiveColor = [1, 0.02, 0.08];
+      neon.emission = 8;
+      recipe.effects.bloom = { strength: 0.8, radius: 4, threshold: 1, keepHue: true };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  { name: 'plain-pbr-motion-blur', recipe: motionBlurScene, patch: slidePatch },
+  { name: 'plain-pbr-motion-blur-turn', recipe: motionBlurScene, patch: turnPatch },
+  { name: 'plain-pbr-motion-blur-depth-of-field', recipe: () => motionBlurScene({ depthOfField: true }), patch: slidePatch },
+  // A shutter with no earlier camera has no known motion, so both renderers draw the plain frame.
+  { name: 'plain-pbr-motion-blur-no-previous-camera', recipe: motionBlurScene, patch: () => ({}) },
   { name: 'clip-renderer-plane', recipe: plainPbrScene, patch: () => ({ rendererOptions: { clipPlanes: [CLIP_HEIGHT] } }) },
   {
     name: 'clip-part-planes',
@@ -421,12 +596,35 @@ const PATCHED_SCENES = Object.freeze([
       partFields: [{ names: ['drum', 'brass-ring'], fields: { clipPlanes: CLIP_PART_PLANES } }, { names: ['core', 'core-bezel'], fields: { clipPlanes: [] } }],
     }),
   },
+  // opacityBias (#4363) shifts the opacity before the blend: the blended sheet becomes almost solid and the additive panels fade.
+  // A recipe cannot hold it, so the page sets it on each part's material.
+  {
+    name: 'opacity-bias',
+    recipe: translucentPanelScene,
+    patch: () => ({ partFields: [{ names: ['tint-sheet'], materialFields: { opacityBias: 0.4 } }, { names: ['glow-a', 'glow-b'], materialFields: { opacityBias: -0.3 } }] }),
+  },
   { name: 'shadow-only', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: ['drum'], fields: { shadowOnly: true } }] }) },
   {
     name: 'holdout-shadow-catcher',
     recipe: plainPbrScene,
     patch: () => ({ partFields: [{ names: ['swatch-tray'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }] }),
   },
+  {
+    name: 'dense-samples',
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { denseSamples: 1 },
+      partFields: [{ names: ['drum'], fields: { denseMesh: true } }],
+    }),
+  },
+  ...[0, 4].map(lodPixelError => ({
+    name: 'lod-pixel-error-' + lodPixelError,
+    recipe: plainPbrScene,
+    patch: () => ({
+      rendererOptions: { lodPixelError },
+      partFields: [{ names: BOX_SHADOW_PARTS, fields: { lodsBox: 0.006, shadowLodsBox: 0.003 } }],
+    }),
+  })),
   { name: 'shadow-lods-box', recipe: plainPbrScene, patch: () => ({ partFields: [{ names: BOX_SHADOW_PARTS, fields: { shadowLodsBox: 0.003 } }] }) },
   {
     name: 'shadow-lods-box-cascades',
@@ -448,7 +646,11 @@ export function parityFrames({ width, height }) {
   const frames = lookDiffFrames({ width, height }).map(frame => ({ name: frame.name, recipe: frame.recipe, time: frame.settings.motion?.start ?? 0 }));
   for (const scene of PLAIN_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: scene.time ?? 0, warmup: scene.warmup });
   for (const scene of PATCHED_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, patch: scene.patch() });
+  frames.push({ name: 'tex-nearest-mag', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mag' });
+  frames.push({ name: 'tex-nearest-mip', recipe: plainPbrScene(), time: 0, textures: 'tex-nearest-mip', patch: { rendererOptions: { maxAnisotropy: 1 } } });
+  frames.push({ name: 'tex-anisotropy', recipe: plainPbrScene(), time: 0, textures: 'tex-all', patch: { rendererOptions: { maxAnisotropy: 4 } } });
   for (const textures of TEXTURE_SCENES) frames.push({ name: textures, recipe: plainPbrScene(), time: 0, textures });
   frames.push(vertexColourLampFrame(frames));
+  for (const scene of WET_TEXTURE_SCENES) frames.push({ name: scene.name, recipe: scene.recipe(), time: 0, textures: scene.textures });
   return frames;
 }

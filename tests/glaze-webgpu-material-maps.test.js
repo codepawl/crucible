@@ -10,6 +10,7 @@ import {
   textureFormatFor,
   textureHasMipmaps,
   textureSamplerDescriptor,
+  uploadMaterialMapTexture,
 } from '../src/glaze-webgpu-material-maps.js';
 import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 
@@ -41,6 +42,37 @@ test('sampler descriptors follow the glTF filter and wrap enums', () => {
   assert.equal(textureSamplerDescriptor({ minFilter: 9729 }).maxAnisotropy, undefined);
 });
 
+test('all glTF filters preserve nearest sampling and apply anisotropy only where WebGPU allows it', () => {
+  for (const minFilter of [9728, 9729, 9984, 9985, 9986, 9987]) {
+    for (const magFilter of [9728, 9729]) {
+      for (const limit of [1, 4, 16]) {
+        const descriptor = { minFilter, magFilter };
+        const unsupported = minFilter === 9985 && magFilter === 9729 && limit > 1;
+        assert.equal(Boolean(materialMapRefusal(descriptor, limit)), unsupported);
+        const sampler = textureSamplerDescriptor(descriptor, limit);
+        assert.equal(sampler.magFilter, magFilter === 9729 ? 'linear' : 'nearest');
+        assert.equal(sampler.minFilter, minFilter % 2 ? 'linear' : 'nearest');
+        assert.equal(sampler.mipmapFilter, minFilter >= 9986 ? 'linear' : 'nearest');
+        assert.equal(sampler.maxAnisotropy, minFilter === 9987 && magFilter === 9729 ? limit : undefined);
+      }
+    }
+  }
+});
+
+test('the texture upload passes the renderer limit to the sampler', () => {
+  const device = {
+    createTexture: () => ({}),
+    createSampler: descriptor => descriptor,
+    queue: { writeTexture() {} },
+  };
+  const map = { image: { width: 1, height: 1, data: new Uint8Array(4) } };
+  const uploaded = uploadMaterialMapTexture(device, map, { maxAnisotropy: 4 });
+  assert.equal(uploaded.sampler.maxAnisotropy, 4);
+  for (const invalid of [{ minFilter: '9985' }, { wrapS: 'repeat' }, { wrapT: 'constructor' }]) {
+    assert.match(materialMapRefusal(invalid), /unknown/);
+  }
+});
+
 test('format, mip count and normal spread follow the descriptor', () => {
   assert.equal(textureFormatFor({}), 'rgba8unorm-srgb');
   assert.equal(textureFormatFor({ colorSpace: 'linear' }), 'rgba8unorm');
@@ -67,4 +99,23 @@ test('the mask cut and the blend alpha of a textured shader read the box-project
   assert.match(shader, /let textureAlpha = select\(1\.0, sampledBase\.a, hasBaseMapFlag\)/, 'the alpha is the one of that sample');
   assert.match(shader, /let rawAlpha = opacity \* textureAlpha/);
   assert.match(shader, /if \(rawAlpha < alphaCutoff\)/);
+});
+
+test('each glTF map chooses its own UV set without changing the material buffer layout', () => {
+  const uv1 = { uvChannel: 1 };
+  const mixed = packMaterialMapParameters({ map: uv1, normalMap: {}, metallicRoughnessMap: uv1, emissiveMap: uv1 });
+  assert.deepEqual([...mixed.slice(3, 8)], [1, 1, 2, 0, 2]);
+  const other = packMaterialMapParameters({ normalMap: uv1, occlusionMap: uv1 }, mixed);
+  assert.deepEqual([...other.slice(3, 8)], [0, 2, 0, 2, 0]);
+  const dual = createWebGpuOpaqueShader({ lightMap: true });
+  assert.ok(dual.includes('textureSample(baseMap, baseSampler, select(input.textureUv, input.lightUv, mapParameters.scales.w > 0.5))'));
+  for (const [name, flag] of [['normal', 'x'], ['metallicRoughness', 'y'], ['occlusion', 'z'], ['emissive', 'w']]) {
+    const read = 'textureSample(' + name + 'Map, ' + name + 'Sampler, select(input.textureUv, input.lightUv, mapParameters.flags.' + flag + ' > 1.5))';
+    assert.ok(dual.includes(read), read);
+  }
+  for (const derivative of ['dpdx', 'dpdy']) {
+    const gradient = derivative + '(select(input.textureUv, input.lightUv, mapParameters.flags.x > 1.5))';
+    assert.ok(dual.includes(gradient));
+    assert.ok(createWebGpuOpaqueShader({ lightMap: true, detail: true }).includes(gradient));
+  }
 });

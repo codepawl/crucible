@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createGlazeRenderer, supportsWebGpuGlazeScene } from '../src/glaze-webgpu.js';
+import { resetSharedWebGpuDevice } from '../src/webgpu-device.js';
+import { createMockWebGpuEnvironment, installMockNavigator } from './helpers/webgpu-mock.js';
 import { resolveEffects } from '../src/effects.js';
 import { bloomMipDimensions, bloomPyramidPlan } from '../src/bloom-pyramid-plan.js';
 import { bloomMipDimensions as exportedMipDimensions, bloomPyramidPlan as exportedPlan } from '../src/bloom-pyramid.js';
@@ -129,4 +132,64 @@ test('the bloom chain builds the half-resolution mip pyramid and records extract
   const extract = record.writes[0].data;
   assert.deepEqual(extract.slice(0, 4), [1 / 960, 1 / 540, 1, 0].map(Math.fround));
   chain.dispose();
+});
+
+test('frame finishing uses spare slots and resets them for the next frame (#4361)', () => {
+  const target = new Float32Array(POST_UNIFORM_FLOATS);
+  const effects = resolveEffects({ vignette: 0.1, grain: 0.01, bloom: { strength: 1, keepHue: true } });
+  const frame = { fade: 0.25, monochrome: 0.75, cinematic: true };
+  for (const [field, value] of Object.entries(frame)) {
+    assert.equal(webGpuPostEffectsActive(resolveEffects({}), { [field]: value }), true);
+  }
+  packPostUniforms(target, { width: 8, height: 8, effects, frame });
+  assert.deepEqual([...target.slice(16)], [1, 0.75, 0.25, 1]);
+  assert.equal(target[7], Math.fround(0.30));
+  assert.equal(target[8], Math.fround(0.028));
+  packPostUniforms(target, { width: 8, height: 8, effects: resolveEffects({}) });
+  assert.deepEqual([...target.slice(16)], [1, 0, 0, 0]);
+  assert.deepEqual([...target.slice(7, 9)], [0, 0]);
+});
+
+test('transparent HDR grades straight colour and restores coverage after finishing (#4361)', () => {
+  const shader = createWebGpuPostShader({ transparent: true });
+  const markers = [
+    'let coverage = center.a',
+    'center.rgb / max(coverage, 0.00001)',
+    'selectedViewTransform(color)',
+    'outputDither(glPixel',
+    'color * coverage, coverage',
+  ];
+  let last = -1;
+  for (const marker of markers) {
+    const index = shader.indexOf(marker, last + 1);
+    assert.ok(index > last, marker);
+    last = index;
+  }
+  assert.ok(!shader.includes('northwestLuma'));
+  const opaque = createWebGpuPostShader();
+  assert.ok(opaque.includes('northwestLuma'));
+  assert.ok(!opaque.includes('center.a'));
+});
+
+test('auto keeps transparent HDR frames on WebGPU and preserves alpha on resize (#4361)', async () => {
+  const options = { transparent: true, hdr: true, ground: false };
+  assert.equal(supportsWebGpuGlazeScene([], options).supported, true);
+  assert.match(supportsWebGpuGlazeScene([], { ...options, hdr: false }).reason, /hdr: true/);
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    installMockNavigator(mock);
+    const renderer = await createGlazeRenderer(mock.canvas, [], options);
+    assert.equal(renderer.device, mock.device);
+    assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
+    assert.equal(renderer.hdrColorFormat, 'rgba16float');
+    assert.ok(renderer.pipelines.postPipeline.fragment.module.code.includes('color * coverage, coverage'));
+    renderer.resize(320, 240);
+    assert.equal(mock.webgpuContext.configured.alphaMode, 'premultiplied');
+    renderer.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
 });

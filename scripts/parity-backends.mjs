@@ -86,7 +86,7 @@ async function renderOnBackend(page, frame, backend, options) {
 }
 
 // Scenes whose object ID images are compared byte for byte (#4364).
-const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher']);
+const OBJECT_ID_SCENES = new Set(['plain-pbr', 'plain-pbr-aces-side-light', 'default-bloom', 'clip-renderer-plane', 'clip-part-planes', 'shadow-only', 'holdout-shadow-catcher', 'tex-uv1-mask']);
 
 async function compareObjectIds(page, frame, options, stress = null) {
   const parameters = { recipe: frame.recipe, lookData: lookDataFor(frame.recipe), width: options.width, height: options.height, time: frame.time, textures: frame.textures, stress, patch: frame.patch };
@@ -146,7 +146,7 @@ async function main() {
     }
     const stressFrame = frames.find(frame => frame.name === 'plain-pbr');
     if (stressFrame) {
-      for (const groups of [['repeats'], ['mirrored'], ['mask'], ['blend'], ['single-sided'], ['repeats', 'mirrored', 'mask', 'blend', 'single-sided']]) {
+      for (const groups of [['repeats'], ['mirrored'], ['mask'], ['blend'], ['additive'], ['single-sided'], ['repeats', 'mirrored', 'mask', 'blend', 'additive', 'single-sided']]) {
         const name = groups.length > 1 ? 'ids-stress all' : `ids-stress ${groups[0]}`;
         try {
           const ids = await compareObjectIds(page, stressFrame, options, groups);

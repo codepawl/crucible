@@ -1,3 +1,4 @@
+import { assertPublicHosts } from './helpers/public-hosts.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -69,7 +70,7 @@ test('the page keeps the sections, release hooks, the MCP setup guide and topbar
   }
   assert.ok(!landingPage.includes('Open to remote AI'), 'retired recruiter CTA must not appear');
   assert.ok(!landingPage.includes('Nguyễn Xuân An'), 'personal name must not appear on Crucible home');
-  assert.ok(!landingPage.includes('studio.codepawl.com'), 'retired Studio links must not appear');
+  assertPublicHosts(landingPage);
   assert.ok(!landingPage.includes('href="/install'), 'the retired /install page must not be linked');
   assert.ok(!landingPage.includes('data-release-version'), 'the top bar no longer shows the release version next to the logo');
   assert.ok(landingPage.includes('data-release-commit'));

@@ -15,7 +15,7 @@ import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, MAX_MATERIAL_PATT
 import { TEXTURE_SET_RECIPE_FIELDS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, HEIGHT_PARALLAX_FIELDS, DETAIL_NORMAL_FIELDS, textureMapSignature } from './texture-set-fields.js';
 import { normalizeMaterialWear, geometryWithSurfaceMasks } from './material-wear.js';
 import { ALL_LIGHTS_MASK, MATERIAL_LAYER_FIELDS, validateMaterialLayers } from './material-layers.js';
-import { recipeDiagnostics, closedRoomDiagnostic, droppedVertexAlphaDiagnostics } from './agent-diagnostics.js';
+import { farPlaneDiagnostics, recipeDiagnostics, closedRoomDiagnostic, droppedVertexAlphaDiagnostics } from './agent-diagnostics.js';
 import { liftFindings, withFindingContract } from './finding-contract.js';
 import { closedRoomShare, CLOSED_ROOM_SHARE } from './closed-room.js';
 import { roomEdgeLeakDiagnostic } from './room-edge-leak.js';
@@ -1037,7 +1037,7 @@ function motionBakeSource(stagedState) {
 }
 
 // Candidate buffers are private. A failed seek cannot publish half a pose to render handles.
-function stagePose(stagedState, time) {
+function stagePose(stagedState, time, geometryOnly = false) {
   const sampled = time === null ? null : stagedState.motionSampler?.sample(time);
   const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled, stagedState.recipe.collections && agentSceneModule('collections').hiddenCollectionIds(stagedState.recipe.collections), stagedState.stageHidden);
   const opacities = sampledOpacities(stagedState.recipe, stagedState.fadedNodeIds, sampled);
@@ -1059,6 +1059,7 @@ function stagePose(stagedState, time) {
     validateGraph(graph, stagedState.localBounds);
   }
   stageSkinPoses(stagedState.skinStages, graph);
+  if (geometryOnly) return { graph, sampled, hiddenNodes };
   const materialUpdates = [];
   for (const material of stagedState.recipe.materials) {
     const patch = sampled?.materials.get(material.id);
@@ -1182,7 +1183,6 @@ function publishPose(stagedState, pose) {
   return stagedState.parts !== previousParts;
 }
 
-// The recipe an agent wrote: without the geometries, materials and part nodes that placed assets generate.
 // The recipe without the nodes, geometries and materials a placed asset generates. Arrays are new, entries are shared.
 function recipeWithoutAssetOutput(recipe) {
   return {
@@ -1197,7 +1197,6 @@ function authoredRecipe(recipe) {
   return structuredClone(recipeWithoutAssetOutput(recipe));
 }
 
-// Node keys whose values the recipe normalizer may rebuild or rewrite in place, so a shared node could not be read-only.
 // Node fields whose module generates part nodes at each edit; the last two scatter over a terrain from the camera eye.
 const GROWN_PART_FIELDS = ['vegetation', 'clutter', 'grass'];
 const growsParts = node => GROWN_PART_FIELDS.some(field => node[field]);
@@ -1225,7 +1224,6 @@ function fieldEditCandidate(recipe, operations) {
   };
 }
 
-// The mesh geometry an edit names; `remedy` tells what to do when it is another type.
 function meshGeometryTarget(candidate, operation, remedy) {
   identifier(operation.geometry);
   const target = candidate.geometries.find(geometry => geometry.id === operation.geometry);
@@ -2469,7 +2467,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
-      const diagnostics = liftFindings([...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])]);
+      const diagnostics = liftFindings([...recipeDiagnostics(state.recipe), ...farPlaneDiagnostics(state), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])]);
       return {
         revision, topologyRevision,
         ...(state.recipe.motion?.ik?.length ? { motionIk: agentSceneModule('motion').compileAgentMotion(state.recipe.motion, state.recipe).sweepIk() } : {}),
@@ -2509,7 +2507,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           ...(state.recipe.effects.autoExposure ? { autoExposure: { ...state.recipe.effects.autoExposure, chosen: null } } : {}),
         },
         nodes, truncated: selected.length > nodes.length,
-        ...(options.measure === undefined ? {} : { measure: agentSceneModule('measure').measureQuery({ recipe: state.recipe, geometries: state.geometries, graph: state.graph }, options.measure) }),
+        ...(options.measure === undefined ? {} : { measure: agentSceneModule('measure').measureQuery({
+          recipe: state.recipe, geometries: state.geometries, graph: state.graph, state, stagePose, publishShapeKeyWeights,
+        }, options.measure) }),
       };
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */

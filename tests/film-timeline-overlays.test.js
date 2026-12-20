@@ -163,7 +163,7 @@ test('a world point projects with the view-projection matrix and hides behind th
   assert.equal(projectWithViewProjection(behind, [0, 0, 0], 640, 360).inFront, false);
 });
 
-test('Studio recipes never fail on their overlays, while the shared timeline still refuses the same overlay with a clear message', () => {
+test('Legacy recipes never fail on their overlays, while the shared timeline still refuses the same overlay with a clear message', () => {
   const recipe = overlays => ({
     format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'chassis' }], camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 42 },
     timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },
@@ -213,7 +213,7 @@ test('an overlay with no duration that starts a hair before the shot end normali
   assert.doesNotThrow(() => normalizeFilmTimeline(once, RECIPE));
 });
 
-test('older Studio overlays with line breaks, empty or long subtitles and late starts still validate', () => {
+test('older recipe overlays with line breaks, empty or long subtitles and late starts still validate', () => {
   const recipe = overlays => ({
     format: 'crucible.scene', schemaVersion: 2, nodes: [{ id: 'chassis' }], camera: { eye: [3, 2, 4], target: [0, 0, 0], fov: 42 },
     timeline: { fps: 30, shots: [{ name: 'one', duration: 2, mode: '3d', overlays }] },

@@ -1,1 +1,0 @@
-- The WebGPU support check sends frames with a point or spot light that sets `castShadow` or an `ies` profile to WebGL2, which draws them, instead of dropping the field without a word (#4362)

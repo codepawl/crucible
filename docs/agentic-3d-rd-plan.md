@@ -174,7 +174,7 @@ Goal: deliver production-ready quad retopology, sharp-edge decimation, semantic 
 
 Execution substrate choice: implement topology-heavy kernels in **Rust compiled to `wasm32-unknown-unknown` with SIMD inside Web Workers** ([tools/mesh-kernel-rs/](../tools/mesh-kernel-rs/Cargo.toml) + [src/kernel-offload.js](../src/kernel-offload.js), shipped via optional `packages/mesh-wasm`). Topology edits are branch-heavy and require cross-platform byte determinism ([docs/webgpu-decision.md](webgpu-decision.md)). Reserve **WebGPU compute** ([src/webgpu-device.js](../src/webgpu-device.js)) as an opt-in accelerator for dense field and ray-baking workloads (`>100k` triangles) with automatic WASM worker fallback.
 
-| Capability | Target Rust / WASM module | JavaScript & Studio hook points |
+| Capability | Target Rust / WASM module | JavaScript hook points |
 | --- | --- | --- |
 | Feature-aligned quad-remeshing | `tools/mesh-kernel-rs/src/quad_retopo.rs` (`packages/mesh-wasm`) | Upgrade [src/mesh-retopo.js](../src/mesh-retopo.js) beyond isotropic surface-nets (`mode: "quad_flow"`) with 4-RoSy crease locking and fold-guarded quad fairing |
 | Crease & UV-preserving decimation | `tools/mesh-kernel-rs/src/decimate.rs` | Unify [src/mesh-decimate.js](../src/mesh-decimate.js) and [src/geometry-simplify.js](../src/geometry-simplify.js) with seam, sharp-edge, and material-slot quadric barriers in WASM |

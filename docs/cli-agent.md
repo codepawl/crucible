@@ -2,7 +2,7 @@
 
 The `crucible` command can run a headless AI agent from your terminal. It builds or edits a scene from a prompt and writes the recipe JSON to a file after each edit. The same `crucible` command also converts and checks mesh files.
 
-This is one of three ways in. Studio is the app, `crucible-mcp` connects an agent you already use ([MCP guide](mcp.md)), and the library is for code. The command line agent suits one-off and scripted edits.
+Use [crucible-mcp](mcp.md) to connect an agent you already use. Mesh conversion and inspection work locally without a model.
 
 | Command | Result |
 | --- | --- |
@@ -114,22 +114,22 @@ With `--defer-tools`, previews use concise metadata if supported. A completed st
 During one run the agent blocks resubmitting the same scene revision with identical settings. Use the job ID to fetch the image. Failure, cancellation, interruption or release allows a retry.
 The extra turn can cost more for short requests. Keep the default when the tool list is already small.
 
-## Sign in
+## Choose a provider
 
-1. Run `npx crucible auth login` to open your browser and sign in for 250 free credits, with no card needed.
-2. Run `npx crucible auth login --no-browser` on a headless machine to print the sign-in URL.
-3. Run `npx crucible auth status` to print your remaining credits and account URL (`https://accounts.codepawl.com/account`).
-4. Run `npx crucible auth logout` to sign out. It asks the accounts server to revoke the saved session, then removes it from this machine.
+Run `npx crucible providers list` to see the available providers and which keys they need. Set a default for future runs, or pass `--provider <name>` each time. The agent asks you to choose before it sends a prompt.
 
-The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`. The default is `%APPDATA%\crucible` on Windows and `$XDG_CONFIG_HOME/crucible` on Linux and macOS. Only your own account can read the file. On POSIX systems, the directory uses mode `0700` and the file uses mode `0600`.
+For example, if you have Ollama running locally with `qwen2.5-coder:14b` installed, save it as your default and check the route offline.
 
-A session works only with the proxy that issued it. If `CRUCIBLE_AGENT_PROXY` names another host, the CLI asks you to sign in again. It does not send the token there.
+```sh
+npx crucible providers default ollama
+npx crucible agent "Build a lantern" --dry-run
+```
 
-For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser. To connect your own external agent without signing in, use [crucible-mcp](mcp.md).
+To use a remote model, set the provider's key in your environment. For example, set `ANTHROPIC_API_KEY` and pass `--provider anthropic`. Keep keys out of command arguments and scene files.
 
 ## Run the agent
 
-Pass a prompt in quotes to create a new scene and save `scene.cru`.
+Pass a prompt in quotes. The agent saves the recipe to `scene.cru` unless you set `--out`.
 
 ```sh
 npx crucible agent "Create a studio-lit ceramic mug" --out mug.cru
@@ -143,7 +143,7 @@ npx crucible agent "Add warm rim lighting" --scene mug.cru --out mug-lit.cru
 
 ## Pluggable AI routing & custom providers
 
-By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). Turns can go through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
+The CLI includes profiles for OpenAI, Anthropic, OpenRouter, Gemini, Groq, Cerebras, Together, Fireworks, DeepSeek, Mistral, Ollama, LM Studio and vLLM. You can also add an endpoint that speaks OpenAI Chat Completions, OpenAI Responses or Anthropic Messages.
 
 ```sh
 # Inspect built-in/custom providers, capabilities, and credential readiness
@@ -196,14 +196,14 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 | `--prompt-file <path\|->` | Read prompt instructions from a UTF-8 file (or `-` for stdin, up to 64 KiB) instead of an inline argument. |
 | `--scene <in.cru>` | Load an existing `.cru` or `.json` scene recipe before the first turn. |
 | `--out <out.cru>` | Write updated recipes here. Defaults to `--scene`, or `scene.cru`. |
-| `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
-| `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
+| `--provider <name>` | Select a built-in or custom provider for this run. |
+| `--model <name>` | Pass the provider's model ID. When omitted, the agent uses the configured model. |
 | `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
 | `--api-format <name>` | Select the wire protocol: `anthropic`, `openai` (Chat Completions) or `openai-responses` (OpenAI Responses API). |
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
-| `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
-| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. On Claude routes it turns thinking on (see [Effort on Claude routes](#effort-on-claude-routes)). |
+| `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers. |
+| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in `--events` status. On Claude routes it turns thinking on (see [Effort on Claude routes](#effort-on-claude-routes)). |
 | `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (18), `export` (21), `render` (23), `full` (26), or comma-separated tool names. |
 | `--defer-tools` | Let the model load additional schemas on demand. |
 | `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
@@ -223,7 +223,7 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 | `--review-effort low\|medium\|high` | Override reasoning effort during visual review only. |
 | `--export-glb <out.glb>` | Export the final scene via `scene_export_glb` and write the GLB atomically. |
 | `--export-web <out-dir>` | Export a static playable web build via `scene_export_web` into this folder. |
-| `--events` | Emit Studio `agentChat`-compatible NDJSON events (`status`, `text`, `step`, `notice`, `done`, `stopped`, `error`) to stdout with SSE streaming enabled. |
+| `--events` | Emit NDJSON events (`status`, `text`, `step`, `notice`, `done`, `stopped`, `error`) to stdout with SSE streaming enabled. |
 | `--no-stream` | Disable SSE token streaming and wait for full JSON completion responses. |
 | `--dry-run` | Print resolved route chain, credential readiness, and tools without calling any LLM. |
 | `--max-turns <1..60>` | Stop after this many model turns. Defaults to `30`. |
@@ -236,11 +236,11 @@ The built-in `openai` provider speaks OpenAI's Responses API (`--api-format open
 
 ## Effort on Claude routes
 
-`--effort low|medium|high` makes the agent think before it answers on the `crucible` provider and on any direct Claude route (`--api-format anthropic`). Without `--effort` the request is the same as before.
+Use `--effort low|medium|high` to enable thinking on Claude routes (`--api-format anthropic`).
 
 | Claude model | Fields sent with `--effort <level>` |
 | --- | --- |
-| Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5 and later, Fable, Mythos (the `haiku`, `sonnet` and `opus` aliases included) | `thinking: {"type": "adaptive"}` and `output_config: {"effort": "<level>"}` |
+| Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5 and later, Fable, Mythos | `thinking: {"type": "adaptive"}` and `output_config: {"effort": "<level>"}` |
 | Claude 3.7 to 4.5 (fixed thinking budget) | `thinking: {"type": "enabled", "budget_tokens": N}` with N of 1024, 4096 or 16000 for `low`, `medium` or `high`, cut to `--max-tokens` minus 1 when that is lower. No `output_config`, because these models reject it. |
 | Claude 3.5 and older | Nothing: these models have no thinking, so `--effort` is ignored. |
 
@@ -252,17 +252,13 @@ The agent keeps the model's thinking blocks, streamed or not, and sends them bac
 
 | Variable | What it does |
 | --- | --- |
-| `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs on the managed `crucible` provider. |
 | `CRUCIBLE_AI_PROVIDER` | Default provider override when `--provider` is omitted. |
 | `CRUCIBLE_AI_BASE_URL` | Custom `https://` (or loopback `http://`) AI API base URL override. |
 | `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic`, `openai` or `openai-responses`). |
 | `CRUCIBLE_AI_API_KEY` | API key for ad-hoc `--base-url` / `CRUCIBLE_AI_BASE_URL` endpoints. |
 | `CRUCIBLE_AI_MODEL` | Model override when `--model` is omitted. |
 | `CRUCIBLE_AI_FALLBACKS` | Comma-separated fallback targets when `--fallback` is omitted. |
-| `CRUCIBLE_CONFIG_DIR` | Directory that stores `auth.json` and `providers.json`. |
-| `CRUCIBLE_ACCOUNTS_ISSUER` | Custom OAuth issuer URL. |
-| `CRUCIBLE_AGENT_PROXY` | Custom agent proxy base URL. |
-| `CRUCIBLE_NO_PROMO` | Set to `1` to hide promotional credit notices. |
+| `CRUCIBLE_CONFIG_DIR` | Directory for `providers.json`. Defaults to `%APPDATA%\crucible` on Windows and `$XDG_CONFIG_HOME/crucible` or `~/.config/crucible` elsewhere. |
 
 ## How scene files update
 
@@ -287,11 +283,11 @@ The threshold is `WRAP_UP_TURN_FRACTION` in `bin/crucible-agent-wrap-up.mjs`. Th
 
 If the run still reaches `--max-turns`, it exits with code 1. It prints that it stopped at the limit and where it saved the scene (`--out`). To continue, run again with a higher `--max-turns` (up to 60) and the same `--session <file.json>`.
 
-## Streaming & Studio event bridge (`--events`)
+## Streaming events (`--events`)
 
 Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on Anthropic Messages, OpenAI Chat Completions and OpenAI Responses routes. If an endpoint replies with plain JSON, the agent falls back cleanly. Pass `--no-stream` to opt out.
 
-`--events` prints one JSON line per event, matching Studio's `crucibleShell.agentChat` contract:
+`--events` prints one JSON line per event.
 
 | Event | Fields and meaning |
 | --- | --- |
@@ -331,7 +327,7 @@ crucible convert box.stl --to obj --from-unit mm
 
 ## Check that a mesh file is sound (`crucible inspect`)
 
-Run `npx crucible inspect part.obj`. The first line says "sound" or how many problems and warnings Crucible found. Then it lists the numbers behind the answer and what to fix. It runs the mesh check that `mesh_inspect` and Studio use, on a file, with no agent, browser or app.
+Run `npx crucible inspect part.obj`. The first line says "sound" or how many problems and warnings Crucible found. Then it lists the numbers behind the answer and what to fix. It runs the mesh check as `mesh_inspect`, on a file, with no agent, browser or app.
 
 ```sh
 crucible inspect open-box.obj
