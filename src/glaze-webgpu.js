@@ -40,3 +40,4 @@ export { createWebGpuWaveField, webGpuWaterOptics } from './glaze-webgpu-wave-fi
 export { createWebGpuWaterfall } from './glaze-webgpu-waterfall.js';
 export { createWebGpuLiquidVolume } from './glaze-webgpu-liquid-volume.js';
 export { createWebGpuFlip } from './glaze-webgpu-flip.js';
+export { webGpuFlipSurface } from './glaze-webgpu-flip-surface.js';

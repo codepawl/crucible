@@ -26,6 +26,12 @@ The blend ranges from PIC at zero to FLIP at one. The optional source uses the s
 
 Occupied volume can drift with marker spacing and grid resolution. The solver uses voxel collisions and caps speed at 5 metres per second by default.
 
+## Render a continuous FLIP surface
+
+Import `webGpuFlipSurface` from `@codepawlhq/crucible/addons/glaze-webgpu` and include the WGSL string in your shader module. Draw six vertices per marker using the particle buffer as instance data. Call `flipFootprint` with the view projection matrix, camera position, marker position, velocity, aeration fraction, positive radius in metres, exposure in seconds and vertex index.
+
+Return `flipMoments` from the fragment shader. Clear an rgba16float target to zero and use additive blending for both colour and alpha. Test against scene depth with depth writes disabled. In the next pass, call `flipSurface(textureLoad(moments, pixel, 0))` to obtain coverage, aeration and slope for shading. Overlapping streams can merge in the camera view even when separated in depth.
+
 ## Calculate launch speeds and project liquid velocity in 3D
 
 Set `supplyHead` in metres above the scene datum and omit both shelf speeds. The terrain solver balances the wet area and flow rate against the available energy. The bed slope sets the downward launch speed. The dimensionless `loss` coefficient defaults to 0.25. The impact model retains a fraction of upstream kinetic head based on the drop and `retention` (default 0.4). These are modelling assumptions.

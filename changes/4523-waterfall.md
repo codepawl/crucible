@@ -6,3 +6,4 @@
 - Derive stream positions, widths and discharge weights from the rock surface with solveWaterfallTerrain.
 - Infer launch speed from supply head and project liquid velocities on a three-dimensional WebGPU pressure grid.
 - Simulate free surfaces with persistent FLIP particles, voxel collisions and optional recirculation in createWebGpuFlip.
+- Reconstruct visible water from overlapping FLIP markers with webGpuFlipSurface.

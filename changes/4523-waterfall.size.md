@@ -8,3 +8,4 @@
 - entry:nature: Calculate shelf velocities from energy head, slope and discharge.
 - entry:glaze-webgpu: Add optional three-dimensional grid advection, pressure projection and particle feedback.
 - entry:glaze-webgpu: Transfer marker momentum and pressure corrections between FLIP particles and grid faces.
+- entry:glaze-webgpu: Add WGSL kernels for FLIP density and surface slope.
