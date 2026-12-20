@@ -1,0 +1,1 @@
+- `/docs` and `/changelog` align prose, headings, callouts, code blocks, tables, figures, and changelog entries onto a unified `780px` reading column with natural `text-wrap: wrap` and wider sidebar link room (#4558)
