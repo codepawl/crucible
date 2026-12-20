@@ -103,11 +103,6 @@
 .themed .nav-links .nav-menu .nav-menu-panel a:hover { opacity: 1; background: var(--site-row-hover); }
 .themed .nav-links .nav-menu .nav-menu-panel a[aria-current] { text-decoration: none; font-weight: 500; background: var(--site-row-active); }
 .themed .nav-links a:not(.button)[aria-current] { opacity: 1; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: var(--fg); }
-.themed .nav-portfolio-cta .cta-narrow { display: none; }
-@media (max-width: 820px) {
-  .themed .nav-portfolio-cta .cta-wide { display: none; }
-  .themed .nav-portfolio-cta .cta-narrow { display: inline; }
-}
 .themed .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 18px; border: 1px solid var(--button-bg); border-radius: 999px; background: var(--button-bg); color: var(--button-fg); font: 500 14px/1 var(--body); text-decoration: none; cursor: pointer; transition: transform 140ms var(--ease-out), background-color 320ms var(--ease-out), border-color 320ms var(--ease-out), opacity 320ms var(--ease-out); }
 /* The CodePawl account button draws into this slot inside its own shadow root; these only feed it the site colours. */
 .themed .site-account {
