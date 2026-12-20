@@ -226,7 +226,6 @@
   "tests/crucible-ai-transport.test.js": 226,
   "tests/crucible-ai-wrap-up.test.js": 163,
   "tests/crucible-cli-agent.test.js": 1182,
-  "tests/crucible-cli-auth.test.js": 648,
   "tests/crucible-cli-reliability.test.js": 196,
   "tests/crucible-convert.test.js": 4079,
   "tests/crucible-doctor.test.js": 241,
