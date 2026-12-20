@@ -5,7 +5,7 @@
 // The mask has 32 bits and a float holds 24, so a part keeps it as two 16 bit halves in one vec4 of its instance record.
 import { AREA_FIRST_BIT, POINT_FIRST_BIT, SPOT_FIRST_BIT } from './light-link-bits.js';
 
-/** Float offset of the light link vec4 in an instance record: low half, high half, then two spare slots. */
+/** Float offset of the light link vec4 in an instance record: low half, high half, then dielectric blue and a spare slot. */
 export const LIGHT_LINK_INSTANCE_OFFSET = 52;
 
 // The value of ALL_LIGHTS_MASK in src/material-layers.js, kept here so the WebGPU bundle does not import the WebGL2 material code; a test keeps them equal.

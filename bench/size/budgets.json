@@ -1,5 +1,5 @@
 {
- "archiveBytes": 3726276,
+ "archiveBytes": 3727648,
  "goals": {
   "lit-box": 50000,
   "gltf-box": 80000,
@@ -40,7 +40,7 @@
   "entry:clutter": 17800,
   "entry:light-bake": 44000,
   "entry:crucible-scene": 5900,
-  "entry:crucible-scene+lazy": 336200,
+  "entry:crucible-scene+lazy": 337600,
   "entry:ground-bounce": 25600,
   "entry:floor-sky-visibility": 40700,
   "entry:texture-set": 1000,
@@ -62,8 +62,8 @@
   "entry:coplanar-overlap": 15900,
   "entry:scene-audit": 5200,
   "entry:dev-scene-hints": 2100,
-  "entry:glaze-webgpu": 151700,
-  "entry:glaze-webgpu+lazy": 240000,
+  "entry:glaze-webgpu": 153300,
+  "entry:glaze-webgpu+lazy": 241500,
   "entry:device-policy": 3500,
   "entry:meshlets": 14100,
   "entry:reversed-depth": 14700,

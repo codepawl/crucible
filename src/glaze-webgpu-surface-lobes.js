@@ -3,7 +3,7 @@
 // A lobe keeps its per-part scalars in one vec4 of the instance record. Batches group by geometry and state, not by
 // material, so two parts that share a batch can carry different coats.
 
-/** Float offset of the coat vec4 in an instance record: strength, roughness, then two spare slots. */
+/** Float offset of the coat vec4 in an instance record: strength, roughness, then dielectric red and green. */
 export const COAT_INSTANCE_OFFSET = 44;
 
 /** The material's clearcoat strength and roughness, read the way `materialLayerState` reads them for WebGL2. */
@@ -41,7 +41,7 @@ fn clearCoatLayer(
   let roughness = clamp(coatRoughness, 0.075, 1.0);
   let coatFresnel = fresnel(max(dot(normal, viewDirection), 0.001), vec3<f32>(0.04), 1.0).x * coatStrength;
   let mirror = coatSurroundings(reflect(-viewDirection, normal), roughness) * coatFresnel * frame.ambientAndWorld.x;
-  let highlight = illuminate(normal, viewDirection, normalize(frame.lightDirectionAndBias.xyz), frame.keyColorAndFill.xyz * visibility, vec3<f32>(0.04), 1.0, roughness, 1.0, directSpecularGain);
+  let highlight = illuminate(normal, viewDirection, normalize(frame.lightDirectionAndBias.xyz), frame.keyColorAndFill.xyz * visibility, vec3<f32>(0.04), 1.0, roughness, vec3<f32>(0.04), 1.0, directSpecularGain);
   return LitContribution(baseRadiance * (1.0 - coatFresnel) + mirror + highlight.radiance * coatStrength, highlight.specular);
 }
 `;

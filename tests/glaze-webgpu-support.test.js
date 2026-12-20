@@ -130,11 +130,17 @@ test('each render pass has a WebGPU decision, including the composed wireframe p
   }
 });
 
-test('renderer tuning and specular refusals point to the renderer options issue', () => {
+test('renderer tuning refusals point to the renderer options issue', () => {
   for (const name of ['samples', 'denseSamples', 'maxAnisotropy', 'benchmark', 'shading', 'reversedDepth']) {
     assert.match(WEBGPU_OPTION_RULES[name].reason, /\(#4571\)$/, name);
   }
-  assert.match(WEBGPU_MATERIAL_RULES.specular.reason, /\(#4571\)$/);
+});
+
+test('nonmetallic specular strength, tint and index of refraction can use WebGPU', () => {
+  for (const specular of [0, 0.5, 1, 2, 4]) {
+    const material = { ...plainPart.material, specular, specularColor: [0.8, 0.4, 0.2], ior: 1.8 };
+    assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material }]).supported, true);
+  }
 });
 
 test('every refused entry names the issue that will port it', () => {
@@ -189,7 +195,8 @@ test('options outside the allowlist are refused with the issue that ports them',
 test('GLB placement ownership leaves the renderer choice to the geometry and material', () => {
   const placed = { ...plainPart, name: 'model/0', group: 'model' };
   assert.equal(supportsWebGpuGlazeScene([placed]).supported, true);
-  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).reason, /specular/);
+  assert.equal(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, specular: 0.4 } }]).supported, true);
+  assert.match(supportsWebGpuGlazeScene([{ ...placed, material: { ...placed.material, anisotropy: 0.4 } }]).reason, /anisotropy/);
   assert.equal(supportsWebGpuGlazeScene([{ ...placed, unknownFeature: true }]).supported, false);
 });
 

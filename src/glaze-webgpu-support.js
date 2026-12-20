@@ -4,7 +4,7 @@ import { supportsLightProfile } from './glaze-webgpu-light-profiles.js';
 // without a word. A field is either drawn (`drawn`), harmless to ignore (`ignored`) or refused unless its value is the
 // neutral default (`reason`). Tests parse the WebGL2 renderer and fail until a new field is classified here.
 
-import { webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
+import { isWebGpuGlass, webGpuGlassOptionRefusals, webGpuGlassRefusals } from './glaze-webgpu-glass.js';
 import { heightParallaxRefusal } from './glaze-webgpu-height-map.js';
 import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { detailNormalRefusal } from './glaze-webgpu-detail-normal.js';
@@ -96,14 +96,15 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   alphaCutoff: DRAWN,
   // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
   alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor, unlit and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'water'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain and water require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
   label: IGNORED,
   userData: IGNORED,
   extras: IGNORED,
-  specular: refuse('material.specular is read only by WebGPU, so the two renderers would differ (#4571)', value => isEmpty(value) || value === 1),
+  specular: DRAWN,
+  specularColor: DRAWN,
   baseMap: refuse('material.baseMap is read only by WebGPU, so the two renderers would differ (#4360)'),
   map: TEXTURE_MAP,
   normalMap: TEXTURE_MAP,
@@ -165,8 +166,8 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   lightMapScale: DRAWN,
   // Light linking (src/glaze-webgpu-light-links.js): the lit shader tests the mask bit of the sun and of every point, spot and area light.
   lightMask: DRAWN,
-  moss: refuse('moss cover requires WebGL2 (#4363)'),
-  mossColor: refuse('moss cover requires WebGL2 (#4363)'),
+  moss: DRAWN,
+  mossColor: DRAWN,
   normalScale: DRAWN,
   occlusionStrength: DRAWN,
   retro: refuse('retro shading requires WebGL2 (#4363)'),
@@ -413,10 +414,29 @@ function canReadSecondUv(part) {
   return hasSecondUv(part?.geometry) && !part.lods?.some(level => !hasSecondUv(level?.geometry));
 }
 
+function groundDetailRefusal(material) {
+  if (!material) return null;
+  const { tag, moss, mossColor } = material;
+  if (moss !== undefined && !(Number.isFinite(moss) && moss >= 0 && moss <= 1)) {
+    return 'moss needs an amount from zero to one';
+  }
+  if (mossColor !== undefined && !(Array.isArray(mossColor) && mossColor.length === 3 && mossColor.every(Number.isFinite))) {
+    return 'mossColor needs three finite RGB numbers';
+  }
+  if (tag === 'terrain' && (material.normalMap || material.metallicRoughnessMap || material.occlusionMap || material.emissiveMap)) {
+    return 'terrain accepts only a base map among the PBR texture maps';
+  }
+  if (isWebGpuGlass(material) && (tag === 'terrain' || moss > 0)) return 'terrain or moss with transmission needs the glass shader to support ground detail';
+  if (moss > 0 && ['floor', 'terrain', 'water'].includes(tag)) return 'moss needs a standard PBR material';
+  return null;
+}
+
 function checkPart(part, reasons, maxAnisotropy) {
   // Water blended over the scene refracts what lies behind it and reads the opaque frame; WebGPU draws only opaque water (#4364).
   if (part?.material?.tag === 'water' && part.material.alphaMode === 'blend') reasons.push('blended (refractive) water requires WebGL2 (#4364)');
   if (part?.geometry?.vertexOpacity) reasons.push('glTF vertex alpha (geometry.vertexOpacity) requires WebGL2 (#4364)');
+  const groundReason = groundDetailRefusal(part?.material);
+  if (groundReason) reasons.push(`${groundReason} (#4363)`);
   const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy);
   if (heightReason) reasons.push(heightReason);
   const detailReason = detailNormalRefusal(part?.material, maxAnisotropy);

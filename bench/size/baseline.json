@@ -184,9 +184,9 @@
    "brotli": 5112
   },
   "entry:crucible-scene+lazy": {
-   "min": 1008034,
-   "gzip": 329565,
-   "brotli": 292194
+   "min": 1011993,
+   "gzip": 330974,
+   "brotli": 293385
   },
   "entry:ground-bounce": {
    "min": 74657,
@@ -294,14 +294,14 @@
    "brotli": 1787
   },
   "entry:glaze-webgpu": {
-   "min": 472350,
-   "gzip": 148682,
-   "brotli": 130106
+   "min": 477243,
+   "gzip": 150240,
+   "brotli": 131428
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 749059,
-   "gzip": 235294,
-   "brotli": 205942
+   "min": 753041,
+   "gzip": 236688,
+   "brotli": 207125
   },
   "entry:device-policy": {
    "min": 8911,

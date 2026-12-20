@@ -7,8 +7,9 @@ import { SHEEN_INSTANCE_OFFSET, sheenLobeValues } from './glaze-webgpu-sheen.js'
 import { LIGHT_LINK_INSTANCE_OFFSET, lightLinkValues } from './glaze-webgpu-light-links.js';
 import { SUBSURFACE_INSTANCE_FLOATS, SUBSURFACE_INSTANCE_OFFSET, subsurfaceLobeValues } from './glaze-webgpu-subsurface.js';
 
-// 11 vec4s of base record, then the surface lobes (glaze-webgpu-surface-lobes.js, glaze-webgpu-sheen.js, glaze-webgpu-subsurface.js) and the light link mask.
-export const WEBGPU_INSTANCE_FLOATS = Math.max(COAT_INSTANCE_OFFSET + 4, SHEEN_INSTANCE_OFFSET + 4, LIGHT_LINK_INSTANCE_OFFSET + 4, SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS);
+const DEFAULT_MOSS_COLOR = [0.05, 0.085, 0.02];
+export const MOSS_INSTANCE_OFFSET = SUBSURFACE_INSTANCE_OFFSET + SUBSURFACE_INSTANCE_FLOATS;
+export const WEBGPU_INSTANCE_FLOATS = MOSS_INSTANCE_OFFSET + 4;
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
@@ -126,6 +127,11 @@ export function ensureUint32Indices(geometry) {
   return sequential;
 }
 
+// Match dielectricReflectance without allocating an RGB array per instance.
+function dielectricChannel(reflectance, weight, tint = 1) {
+  return Math.min(reflectance * tint, 1) * weight;
+}
+
 function writeInstanceSlot(target, index, value) {
   const previous = target[index];
   target[index] = value;
@@ -178,7 +184,15 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   changed = writeInstanceSlot(target, offset + 40, webGpuInstanceOpacity(material, part)) || changed;
   changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
   changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
-  changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
+  // Pack dielectric RGB in the spare coat and link slots to keep the instance stride unchanged.
+  const ior = material.ior ?? 1.5;
+  const reflectance = ((ior - 1) / (ior + 1)) ** 2;
+  const weight = material.specular ?? 1;
+  const tint = material.specularColor;
+  changed = writeInstanceSlot(target, offset + 43, Math.min(weight, 1)) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[0])) || changed;
+  changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 3, dielectricChannel(reflectance, weight, tint?.[1])) || changed;
+  changed = writeInstanceSlot(target, offset + LIGHT_LINK_INSTANCE_OFFSET + 2, dielectricChannel(reflectance, weight, tint?.[2])) || changed;
   const [coatStrength, coatRoughness] = coatLobeValues(material);
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET, coatStrength) || changed;
   changed = writeInstanceSlot(target, offset + COAT_INSTANCE_OFFSET + 1, coatRoughness) || changed;
@@ -192,6 +206,12 @@ export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   const subsurface = subsurfaceLobeValues(material);
   for (let slot = 0; slot < subsurface.length; slot += 1) {
     changed = writeInstanceSlot(target, offset + SUBSURFACE_INSTANCE_OFFSET + slot, subsurface[slot]) || changed;
+  }
+  const moss = material.moss ?? 0;
+  const mossColor = material.mossColor ?? DEFAULT_MOSS_COLOR;
+  changed = writeInstanceSlot(target, offset + MOSS_INSTANCE_OFFSET, moss) || changed;
+  for (let channel = 0; channel < 3; channel++) {
+    changed = writeInstanceSlot(target, offset + MOSS_INSTANCE_OFFSET + 1 + channel, moss ? mossColor[channel] : 0) || changed;
   }
   return changed;
 }
