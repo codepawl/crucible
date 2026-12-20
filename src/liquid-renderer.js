@@ -519,20 +519,28 @@ export function drawLiquidPass(renderer, { frame, environment, assemblyAmount, e
   if (renderer.liquidLayerShader && hasGlass && liquids.every(batch => batch.layerState[9] > 0)) {
     // Keep the volume and roughness calculations of the liquid shader. Each replay samples
     // the accumulated colour behind it, including films and light already composited there.
-    const back = sceneDepthTexture ? drawGlassBackFaces(renderer, liquids, width, height, metadata) : null;
+    const tree = renderer.frameDraws.rayTree;
+    const available = renderer.memoryBudgetMiB * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0);
+    const rayExits = Boolean(tree && (tree[9] === 1 || width * height * 20 + tree.byteLength > available || tree[7] > 254));
+    const firstShells = rayExits ? new Map(liquids.map(batch => [batch, renderer.frameDraws.rayShells.get(batch.parts[0])])) : null;
+    const back = sceneDepthTexture && !rayExits ? drawGlassBackFaces(renderer, liquids, width, height, metadata) : null;
     backend.uniform1f(uniforms.glassBackEnabled, back ? 1 : 0);
     backend.uniform1f(uniforms.glassBackFarEnabled, back?.farLayer ? 1 : 0);
     renderer.frameDraws.glass = {
-      batches: liquids,
-      draw(search) {
-        const targets = search ? { sceneTexture, sceneDepthTexture } : resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
+      batches: liquids, rayExits,
+      refresh() {
+        resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
+      },
+      draw(search, reuseBackground, layered) {
+        const targets = search || reuseBackground ? { sceneTexture, sceneDepthTexture } : resolveRefractionTargets(renderer, width, height, needsRefractionMips, true, backend);
         backend.useProgram(renderer.liquidProgram);
         renderer.applyEnvironmentUniforms(environmentMap, uniforms);
         bindRefractionTargets(backend, uniforms, targets.sceneTexture, targets.sceneDepthTexture, reversed);
         if (back) bindBackFaceTarget(backend, renderer, renderer.glassBackFaces, back.farLayer ? renderer.glassBackFarFaces : null, false);
         renderer.findingGlassLayer = search;
         try {
-          for (const batch of liquids) drawGlassBatchFront(renderer, uniforms, batch, back?.firstInstances, maximumDistance, null, false, backend);
+          if (rayExits) backend.uniform1f(uniforms.glassBackEnabled, layered ? -1 : 0);
+          for (const batch of liquids) drawGlassBatchFront(renderer, uniforms, batch, firstShells ?? back?.firstInstances, maximumDistance, null, false, backend);
         } finally {
           renderer.findingGlassLayer = false;
           liquidProbeSupport.finish?.(renderer, uniforms);

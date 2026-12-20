@@ -1,3 +1,4 @@
+import { dualPeel, DUAL_SEARCH } from './flush-dual.js';
 import { drawSheets, sheetOrder } from './flush-sheet-order.js';
 import { fitsLayerWork, layerBudget } from './flush-budget.js';
 
@@ -18,6 +19,7 @@ highp int layerKey(highp sampler2D image) {
 }
 void main() {
   highp int key = floatBitsToInt(gl_FragCoord.z) + 1;
+  ${DUAL_SEARCH}
   // A multisample replay can round a centre depth differently from the single-sample search.
   // Exclude the preceding tie group as well so an edge fragment never contributes twice.
   if (layerPass >= 2 && layerPass != 5) {
@@ -132,9 +134,10 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   }
   const overBudget = required > renderer.memoryBudgetMiB * 1048576 && !renderer.growAutomaticBudgetTo(required);
   const available = overBudget ? renderer.memoryBudgetMiB * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0) : Infinity;
-  const rows = Math.min(height, Math.floor(Math.min(available, 256 * 1048576) / (width * 12)));
+  const rows = Math.min(height, Math.floor(Math.min(available - (tree?.byteLength ?? 0), 256 * 1048576) / (width * 12)));
   const striped = rows < height;
-  if (!phase || rows < 1 || (glass && (striped || overBudget))) {
+  let reuseBackground = false;
+  if (!phase || rows < 1) {
     incomplete('transparent layer storage');
     if (glass) drawGlass(0);
     return false;
@@ -171,6 +174,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
   const readback = accurate ? new Uint8Array(width * rows * 4) : null;
   const limit = accurate ? triangles : budget;
   renderer.depthReport.layers = { bound: triangles, limit, block: 1, rows };
+  if (glass?.rayExits) renderer.depthReport.layers.rayExits = true;
   // throughGlass lights deliberately bypass attenuation and remain in the final light pass.
   let kept = 0;
   for (const batch of lights) if (batch.throughGlass) lights[kept++] = batch;
@@ -189,7 +193,19 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     const search = step === 1 || step === 2;
     gl.disable(gl.BLEND);
     try {
-      glass.draw(search);
+      // Resolve the whole colour image once before a refracting layer.
+      const refresh = step && striped && !search && !reuseBackground;
+      if (refresh) {
+        gl.disable(gl.SCISSOR_TEST);
+        // Keep the scissor active for the actual front-face draw.
+        try {
+          glass.refresh();
+        } finally {
+          gl.enable(gl.SCISSOR_TEST);
+        }
+      }
+      glass.draw(search, reuseBackground || refresh, Boolean(step));
+      if (!search && striped) reuseBackground = true;
     } finally {
       gl.uniform1i(location('layerPass'), 0);
       gl.uniform1i(location('previousLayer'), 1);
@@ -200,7 +216,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     }
   }
   function draw(step) {
-    const search = step === 1 || step === 2;
+    const search = step === 1 || step === 2 || step === 6 || step === 7;
     if (glass) drawGlass(step);
     gl.uniform1i(phase, step);
     if (!search) renderer.backend.setRenderState({ blendMode: 'premultiplied' });
@@ -216,14 +232,16 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.enable(gl.BLEND);
     if (dither) gl.enable(gl.DITHER);
   }
-  function peelStrip(y) {
+  function peelStrip(y, round) {
     const count = Math.min(rows, height - y);
-    for (let layer = 0; layer < limit; layer++) {
+    for (let layer = 0; layer < (round == null ? limit : round + 1); layer++) {
       if (striped) {
         gl.disable(gl.SCISSOR_TEST);
         gl.viewport(0, -y, width, height);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.activeTexture(gl.TEXTURE0 + unit - 1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, textures[1 - layer % 2]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, textures[layer % 2], 0);
@@ -241,6 +259,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
         if (!new Uint32Array(readback.buffer, 0, width * count).some(Boolean)) return;
         if (!fitsLayerWork(layer + 1, triangles, draws)) incomplete('transparent layer work budget');
       }
+      if (round != null && layer !== round) continue;
       if (striped) {
         gl.viewport(...viewport);
         gl.enable(gl.SCISSOR_TEST);
@@ -251,7 +270,7 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
       gl.bindTexture(gl.TEXTURE_2D, textures[layer % 2]);
       draw(layer ? 3 : 5);
     }
-    if (limit < triangles) {
+    if (limit < triangles && (round == null || round + 1 === limit)) {
       // Realtime retains all remaining fragments using the normal sorted blend.
       if (y === 0) incomplete('transparent layer limit');
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -268,7 +287,24 @@ export function peelLayers(renderer, batches, lights, accurate, incomplete) {
     gl.uniform1i(uniform('nearerSign'), reversed ? 1 : -1);
     gl.uniform1i(uniform('tieSteps'), renderer.samples > 1 ? 2 : 0);
     gl.uniform1i(uniform('replayLayer'), unit - 1);
-    for (let y = 0; y < height; y += rows) peelStrip(y);
+    const dualBytes = Math.ceil(limit / 2) * pixels * 8;
+    const spare = (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - required;
+    if (!glass && !striped && limit === triangles && limit >= 48 && limit <= 256 &&
+        dualBytes <= Math.min(spare, 64 * 1048576) && gl.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend')) {
+      renderer.depthReport.layers.dual = true;
+      dualPeel(gl, width, height, limit, unit, draw, composite);
+      return true;
+    }
+    if (striped && glass) {
+      const work = limit * (limit + 1) / 2 * Math.ceil(height / rows);
+      if (!fitsLayerWork(work, triangles, draws)) throw new RangeError('Glass strips exceed the frame work budget. Reduce overlapping layers.');
+      for (let round = 0; round < limit; round++) {
+        reuseBackground = false;
+        for (let y = 0; y < height; y += rows) peelStrip(y, round);
+      }
+    } else {
+      for (let y = 0; y < height; y += rows) peelStrip(y);
+    }
     return true;
   } finally {
     if (striped) {

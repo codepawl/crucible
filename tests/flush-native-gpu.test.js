@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { skip: process.env.RENDER_TESTS !== '1', timeout: 180000 }, async () => {
+const gpuOptions = { skip: process.env.RENDER_TESTS !== '1', timeout: 180000 };
+test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', gpuOptions, () => exerciseLayers(false));
+test('Deep intersections, strip refraction and native palette transforms agree across modes', gpuOptions, () => exerciseLayers(true));
+
+async function exerciseLayers(extended) {
   const { chromium } = await import('playwright');
   const { createServer } = await import('vite');
   const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
@@ -19,7 +23,7 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
     });
     await page.route('**/flush-mode.html', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/flush-mode.html`);
-    const results = await page.evaluate(async () => {
+    const results = await page.evaluate(async extended => {
       const { CrucibleRenderer } = await import('/src/renderer.js');
       const { coplanarMode } = await import('/src/coplanar-overlap.js');
       const { WebGPUGlazeRenderer } = await import('/src/glaze-backend-webgpu.js');
@@ -101,11 +105,79 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
             else if (!fullFrame || pixels.some((value, i) => Math.abs(value - fullFrame[i]) > 1)) throw Error('Strip seam or wrong coverage');
           }
           const read = x => Array.from(context.getImageData(x, 64, 1, 1).data).slice(0, 3);
+          if (extended) {
+            if (native && parts.some(part => part.crowd) && (!renderer.actorProgram || renderer.crowdFeedback)) throw Error('Missing native compute');
+            const layers = renderer.depthReport.layers;
+            if (smallBudget === 'strip' && !layers.rayExits) throw Error('No BVH exits');
+            if (!native && parts.length === 128 && renderer.context.getExtension('EXT_float_blend') &&
+                renderer.context.getExtension('EXT_color_buffer_float') && !layers.dual) throw Error('Missing dual peel');
+            return { rgb: [read(50), read(110)], layers, pixels: context.getImageData(0, 0, 160, 128).data };
+          }
           return [read(50), read(110)];
         } finally {
           renderer.dispose();
           canvas.remove();
         }
+      }
+      if (extended) {
+        installCrowdShader({ velocity: [0, 0, 1], spacing: [0, 0, 1] });
+        for (const native of [true, false]) {
+          let reference;
+          for (const mode of ['realtime', 'accurate']) {
+            const first = panel('first', red);
+            const second = panel('second', blue);
+            second.geometry = first.geometry;
+            const data = identity();
+            data[14] = -0.5;
+            first.crowd = second.crowd = { data };
+            const actors = await draw(native, mode, [panel('wall', red), first, second]);
+            const sheets = Array.from({ length: 128 }, (_, i) => panel('film' + i, i % 2 ? red : blue, (i - 63.5) * 0.008, 0.24));
+            const crossed = await draw(native, mode, sheets);
+            if (reference && crossed.rgb.flat().some((v, i) => Math.abs(v - reference[i]) > 1)) throw Error('Truncated layers');
+            reference = crossed.rgb.flat();
+            const rear = panel('rear', red);
+            rear.matrix[14] = -1;
+            const glass = panel('shell', [1, 1, 1]);
+            if (mode === 'accurate') {
+              glass.geometry = box(0);
+              glass.matrix[0] = glass.matrix[5] = 1.8;
+              glass.matrix[10] = 0.16;
+            }
+            Object.assign(glass.material, { transmission: 1, roughness: 0.02, ior: 1.45, thickness: 0.16 });
+            const film = panel('front', blue, 0, 0.4);
+            film.matrix[14] = 0.25;
+            const parts = [rear, glass, film];
+            const full = await draw(native, mode, parts);
+            const strips = await draw(native, mode, parts, 4, 'strip');
+            let peak = 0;
+            for (let i = 0; i < full.pixels.length; i++) peak = Math.max(peak, Math.abs(full.pixels[i] - strips.pixels[i]));
+            const prism = panel('prism', [1, 1, 1]);
+            prism.geometry.normals = new Float32Array(Array(4).fill([-0.94, 0, 0.341]).flat());
+            Object.assign(prism.material, { transmission: 1, roughness: 0.025, thickness: 6.5, ior: 2.4 });
+            const wall = panel('red', red);
+            wall.matrix[0] = 4;
+            wall.matrix[5] = 3;
+            wall.matrix[12] = 9.3;
+            wall.matrix[14] = -7;
+            wall.material.emission = 2;
+            const filter = panel('filter', [0.01, 1, 1]);
+            const inner = panel('inner', [1, 1, 1]);
+            for (const shell of [filter, inner]) {
+              shell.geometry = box(0);
+              shell.matrix.set(wall.matrix);
+              shell.matrix[0] = 7;
+              shell.matrix[5] = 5;
+              shell.matrix[10] = shell === inner ? 0.12 : 0.32;
+              shell.matrix[14] += 0.6;
+              Object.assign(shell.material, { transmission: 1, thickness: shell.matrix[10], ior: shell === inner ? 1.1 : 1.4 });
+            }
+            const clear = await draw(native, mode, [prism, wall]);
+            if (clear.rgb[1][0] < 180) throw Error('Missing off-screen control');
+            const filtered = await draw(native, mode, [prism, filter, inner, wall]);
+            results.push({ native, mode, actors: actors.rgb, layers: crossed.layers, peak, filtered: filtered.rgb });
+          }
+        }
+        return results;
       }
       for (const native of [true, false]) {
         for (const mode of ['realtime', 'accurate']) {
@@ -255,7 +327,18 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
         }
       }
       return results;
-    });
+    }, extended);
+    if (extended) {
+      assert.equal(results.length, 4);
+      for (const { native, actors, layers, peak, filtered } of results) {
+        assert.ok(actors[0][2] > actors[0][0] + 40, JSON.stringify(actors));
+        assert.ok(peak <= 1, 'Strip refraction changed by ' + peak);
+        assert.equal(layers.limit, layers.bound);
+        if (native) assert.ok(layers.block >= 8);
+        assert.ok(filtered[1][0] < 120, JSON.stringify(filtered));
+      }
+      return;
+    }
     for (const { outside, mapped, posed, crossed, mixed, swapped, single, solid, volume, bypass, foreground } of results) {
       assert.ok(outside[1][0] > outside[1][2] + 40, JSON.stringify(outside));
       assert.ok(mapped[0][1] > mapped[0][0] + 30, JSON.stringify(mapped));
@@ -279,4 +362,4 @@ test('WebGPU and WebGL2 layer glass, light and alpha at the sample depth', { ski
     await browser.close();
     await server.close();
   }
-});
+}

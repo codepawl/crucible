@@ -11,6 +11,8 @@ export function layerBudget(accurate, bound, pixels, triangles, draws) {
     }
     return bound;
   }
+  // Small targets can finish an entire gather/replay without a sorted tail.
+  if (fitsLayerWork(bound, triangles, draws) && bound * pixels <= 33554432 && bound * draws <= 65536 && bound * triangles <= 4194304) return bound;
   const passes = Math.floor(Math.min(33554432 / pixels, 4194304 / triangles, 8192 / draws));
   return Math.min(bound, Math.max(4, passes));
 }

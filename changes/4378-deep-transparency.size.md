@@ -1,0 +1,4 @@
+- entry:glaze-webgpu: Gather adaptive depth blocks, replay glass in strips and run palette transforms on the device (#4378)
+- entry:glaze-webgpu+lazy: Trace glass through nested media and find exits without storing every back face (#4378)
+- entry:coplanar-overlap: Add dual peeling and share off-screen glass data and diffuse lighting between backends (#4378)
+- entry:crucible-scene+lazy: Keep the same transparent layer and crowd behaviour in the scene preview (#4378)

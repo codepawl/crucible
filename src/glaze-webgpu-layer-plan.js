@@ -78,7 +78,7 @@ export function layerPlan(renderer, frame) {
   const slices = batches.reduce((sum, batch) => sum + (batch.glass && batch.parts[0].material.thickness > 0 ? batch.instanceCount : 0), 0);
   const posedBytes = batches.reduce((sum, batch) => sum + (batch.deform?.vertexCount ?? 0) * 24, 0);
   const rayBytes = renderer.rayTree?.byteLength ?? 0;
-  const bytes = posedBytes + rayBytes + width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
+  let bytes = posedBytes + rayBytes + width * height * (renderer.samples * 8 + (slices ? 4 + 16 * slices : 0));
   const available = Math.min(256 * 1048576, (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0));
   const budget = layerBudget(false, bound, width * height * renderer.samples, bound, sorted.length);
   if (!batches.some(batch => batch.glass) && (bound > budget || bound > 512 || bytes > available)) {
@@ -87,10 +87,12 @@ export function layerPlan(renderer, frame) {
     if (ordered) return { batches, bound, bytes: renderer.samples * 8, ordered };
   }
   let rows = 0;
-  if (bytes > available || slices > renderer.device.limits.maxTextureArrayLayers) {
-    const scratch = Math.min(available - posedBytes, renderer.device.limits.maxStorageBufferBindingSize * 2);
+  const compact = slices > 0 && (renderer.rayTree?.[9] === 1 || bytes > available || slices > renderer.device.limits.maxTextureArrayLayers);
+  if (compact) bytes = posedBytes + rayBytes + width * height * renderer.samples * 8;
+  if (bytes > available) {
+    const scratch = Math.min(available - posedBytes - rayBytes, renderer.device.limits.maxStorageBufferBindingSize * 2);
     rows = Math.floor(scratch / (width * renderer.samples * 8));
-    if (batches.some(batch => batch.glass) || !(rows >= 1)) {
+    if (!(rows >= 1)) {
       return { reason: 'WebGPU depth layers need a smaller frame or fewer glass bodies. Use WebGL2 (#4378).' };
     }
   }
@@ -104,11 +106,12 @@ export function layerPlan(renderer, frame) {
     }
     bound = projectedLayerBound(sorted, projection, width, height);
   }
-  if (rows || renderer.frameFlush.mode === 'accurate') {
+  if (rows || renderer.frameFlush.exactLayers || renderer.frameFlush.mode === 'accurate') {
     const triangles = sorted.reduce((sum, batch) => sum + batch.indexCount / 3 * batch.instanceCount, 0);
-    if (!fitsLayerWork(bound * (rows ? Math.ceil(height / rows) : 1), triangles, sorted.length)) {
+    const passes = rows && batches.some(batch => batch.glass) ? bound * (bound + 1) / 2 : bound;
+    if (!fitsLayerWork(passes * (rows ? Math.ceil(height / rows) : 1), triangles, sorted.length)) {
       return { reason: 'Accurate depth exceeds the frame work budget. Use WebGL2 coverage readback (#4378).' };
     }
   }
-  return { batches, bound, bytes, rows };
+  return { batches, bound, bytes, rows, compact };
 }

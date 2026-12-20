@@ -5,23 +5,35 @@ import { gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
 
 export const BLOCK = 8;
 
-export const GATHER_DEPTH = `
+export function gatherDepth(capacity) {
+  return `
 @group(3) @binding(6) var<storage, read_write> depths: array<atomic<u32>>;
 fn gather(z: f32, address: u32) {
   var key = bitcast<u32>(z);
-  for (var i = 0u; i < ${BLOCK}u; i++) {
-    let prior = atomicMax(&depths[address * ${BLOCK}u + i], key);
+  for (var i = 0u; i < ${capacity}u; i++) {
+    let prior = atomicMax(&depths[address * ${capacity}u + i], key);
     if (prior == 0u || prior == key) { break; }
     key = min(key, prior);
   }
 }
 `;
+}
 
-export function depthBlock(renderer, reservedBytes) {
+export function blockCapacity(renderer, reservedBytes, bound) {
   const { canvas: { width, height }, device, samples } = renderer;
-  const size = width * height * samples * BLOCK * 4;
-  const available = (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0);
-  if (size > Math.min(64 * 1048576, device.limits.maxStorageBufferBindingSize, available - reservedBytes)) return null;
+  const spare = (renderer.memoryBudgetMiB ?? Infinity) * 1048576 - (renderer.memoryPlan?.estimatedBytes ?? 0) - reservedBytes;
+  const slots = Math.floor(Math.min(64 * 1048576, device.limits.maxStorageBufferBindingSize, spare) / (width * height * samples * 4));
+  if (slots < BLOCK || bound < BLOCK) return 0;
+  // Avoid long insertion chains on high-overdraw draws.
+  if (bound > 256) return BLOCK;
+  const room = Math.min(slots, bound);
+  return room >= 32 ? 32 : room >= 16 ? 16 : BLOCK;
+}
+
+export function depthBlock(renderer, reservedBytes, capacity = blockCapacity(renderer, reservedBytes, BLOCK)) {
+  if (!capacity) return null;
+  const { canvas: { width, height }, device, samples } = renderer;
+  const size = width * height * samples * capacity * 4;
   const usage = gpuBufferUsageFlags();
   const buffer = device.createBuffer({ size, usage: usage.STORAGE | usage.COPY_DST });
   const module = device.createShaderModule({ code: `
@@ -39,7 +51,7 @@ fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32)
 fn fragment(input: Vertex${samples > 1 ? ', @builtin(sample_index) sample: u32' : ''}) -> @builtin(frag_depth) f32 {
   let pixel = u32(input.position.y) * ${width}u + u32(input.position.x);
   let address = pixel * ${samples}u + ${samples > 1 ? 'sample' : '0u'};
-  return bitcast<f32>(depths[address * ${BLOCK}u + input.slot]);
+  return bitcast<f32>(depths[address * ${capacity}u + input.slot]);
 }` });
   const pipeline = device.createRenderPipeline({
     layout: 'auto', vertex: { module, entryPoint: 'vertex' },
@@ -51,7 +63,7 @@ fn fragment(input: Vertex${samples > 1 ? ', @builtin(sample_index) sample: u32' 
     layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }],
   });
   return {
-    buffer,
+    buffer, capacity,
     extract(pass, slot) {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);

@@ -117,14 +117,36 @@ function texturedGlass(source) {
     .replace('surfaceLight += instance.emissiveAndBaseMap.rgb', 'surfaceLight += select(vec3<f32>(1.0), emissiveSample.rgb, mapParameters.flags.w > 0.5) * instance.emissiveAndBaseMap.rgb');
 }
 
-export function refractiveShader(source, volume, mapped, clipped) {
-  let optics = OPTICS;
+// Under memory pressure use the actual shell rather than a screen-size
+// back-face image per instance. The same BVH serves secondary rays.
+function compactOptics(source) {
+  return source.replace(/@group\(3\) @binding\(5\).*;/, '')
+    .replace('return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;', 'return false;')
+    .replace(/  let back = march[\s\S]*?  \/\/ A missing exit/, `  let shell = u32(glass.tint.w) + input.instanceId;
+  let back = closestGlassHit(position, inside, false, shell);
+  var origin = position + back.w * inside;
+  var direction = vec3<f32>(0.0);
+  if (back.x > 0.0) {
+    let i = u32(back.x);
+    let ab = rayTree[i + 1u].xyz - rayTree[i].xyz;
+    let ac = rayTree[i + 2u].xyz - rayTree[i].xyz;
+    let face = normalize(cross(ab, ac));
+    direction = refract(inside, faceForward(face, inside, face), ior);
+  }
+  // A missing exit`)
+    .replace(/    if \(textureLoad\(glassExits[\s\S]*?    }\n/, '');
+}
+
+export function refractiveShader(source, volume, mapped, clipped, compact = false) {
+  let optics = compact ? compactOptics(OPTICS) : OPTICS;
   if (clipped) {
     const clip = '  discardClipped(input.worldPosition);\n';
     source = source.replace('  let instance =', clip + '  let instance =');
     optics = optics.replace('  return vec4<f32>(normalize(input.worldNormal)', clip + '  return vec4<f32>(normalize(input.worldNormal)');
   }
   if (mapped) source = texturedGlass(source);
+  // The layer pass always has full coverage. Its spare uniform channel carries the first shell ID.
+  if (compact) source = source.replace('let coverage = glass.tint.a;', 'let coverage = 1.0;');
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
   const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, &outside)' : 'input.clipPosition.xy / sceneSize';
   return (volume ? optics + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};

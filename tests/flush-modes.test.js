@@ -8,7 +8,8 @@ import { carryFrameFlush, frameFlushes } from '../src/depth-layer.js';
 import { sheetOrder } from '../src/flush-sheet-order.js';
 import { layerBudget } from '../src/flush-budget.js';
 import { cachedGlassTree, glassTree } from '../src/flush-glass-tree.js';
-import { depthBlock } from '../src/glaze-webgpu-depth-block.js';
+import { crowdTransform } from '../src/flush-crowd-transform.js';
+import { blockCapacity, depthBlock } from '../src/glaze-webgpu-depth-block.js';
 import { setCrowdFlushSampler } from '../src/flush-frame.js';
 import { orderedRuns } from '../src/flush-mode.js';
 import { rankIslands, wideRanks } from '../src/flush-islands.js';
@@ -205,4 +206,79 @@ test('glass ray material data follows maps and moving clip planes', () => {
   assert.notEqual(updated, data);
   assert.equal(updated[updated[4] * 4 + 7], 2);
   assert.equal(cachedGlassTree(true)(views, assert.fail)[3], 5);
+});
+
+test('a small deep frame can finish exactly and strict realtime rejects invalid policy', () => {
+  assert.equal(layerBudget(false, 256, 160 * 128 * 4, 256, 128), 256);
+  const parts = [];
+  coplanarMode('realtime', { exactLayers: true })(parts);
+  assert.equal(frameFlushes.get(parts).exactLayers, true);
+  assert.throws(() => coplanarMode('realtime', { exactLayers: 1 }), /boolean/);
+  const device = { limits: { maxStorageBufferBindingSize: 32 * 1048576 } };
+  const renderer = { canvas: { width: 160, height: 128 }, device, samples: 4 };
+  assert.equal(blockCapacity(renderer, 0, 256), 32);
+  assert.equal(blockCapacity(renderer, 0, 20), 16);
+  assert.equal(blockCapacity(renderer, 0, 12), 8);
+  renderer.memoryBudgetMiB = 2;
+  assert.equal(blockCapacity(renderer, 0, 256), 0);
+});
+
+test('4K glass can discard screen-space exits and reuse the same two depth strips', () => {
+  const glass = tile('shell', 0, 1);
+  Object.assign(glass.material, { thickness: 0.25, transmission: 1 });
+  const device = { limits: { maxTextureArrayLayers: 2, maxStorageBufferBindingSize: 128 * 1048576 } };
+  for (const mode of ['realtime', 'accurate']) {
+    const renderer = {
+      device, samples: 4, canvas: { width: 3840, height: 2160 }, frameFlush: { mode },
+      batches: [{ parts: [glass], instanceCount: 1, indexCount: 3, glass: true }],
+      rayTree: new Float32Array(4096),
+    };
+    const full = layerPlan(renderer);
+    assert.equal(full.compact, true);
+    assert.equal(full.rows, 0);
+    renderer.memoryBudgetMiB = 64;
+    const plan = layerPlan(renderer);
+    assert.equal(plan.compact, true);
+    assert.ok(plan.rows > 0 && plan.rows < 2160);
+    assert.ok(plan.rows * 3840 * 32 + renderer.rayTree.byteLength <= 64 * 1048576);
+    renderer.memoryBudgetMiB = 0.01;
+    assert.match(layerPlan(renderer).reason, /smaller frame/);
+  }
+});
+
+test('off-screen media carry their own indices and diffuse history resets on motion', () => {
+  const floor = tile('floor', 0, 1);
+  const lamp = tile('lamp', -50, 200);
+  lamp.matrix[13] = -50;
+  lamp.matrix[14] = 1;
+  lamp.material.emission = 2;
+  lamp.material.emissiveColor = [1, 0, 0];
+  const shell = tile('glass', 20, 1);
+  Object.assign(shell.material, { transmission: 0.9, ior: 1.6, thickness: 0.5 });
+  const views = [floor, lamp, shell].map(source => ({ ...source, source }));
+  for (const accurate of [false, true]) {
+    const cache = cachedGlassTree(accurate);
+    const data = cache(views, assert.fail);
+    assert.equal(data[7], 1);
+    assert.equal(data[data[5] * 4 + 8], 1);
+    assert.equal(data[data[5] * 4 + 9], Math.fround(1.6));
+    const firstCount = data[8];
+    assert.ok(data[data[6] * 4] > 1.9);
+    assert.equal(cache(views, assert.fail), data);
+    assert.ok(data[8] > firstCount);
+    lamp.matrix[14] = -1;
+    const moved = cache(views, assert.fail);
+    assert.equal(moved[8], firstCount);
+    assert.equal(moved[moved[6] * 4], 0);
+    lamp.matrix[14] = 1;
+  }
+});
+
+test('the same crowd parameters generate both shaders and reject invalid offsets', () => {
+  const transform = crowdTransform({ joint: 2, stride: 4, spacing: [0, 0, 1] });
+  assert.match(transform.glsl, /jointMatrix\(2 \+ 4 \* gl_InstanceID\)/);
+  assert.match(transform.wgsl, /palette\[2u \+ 4u/);
+  for (const spec of [{ stride: -1 }, { joint: 0.25 }, { spacing: [0, NaN, 1] }, { code: 'anything' }]) {
+    assert.throws(() => crowdTransform(spec), /joint and stride/);
+  }
 });

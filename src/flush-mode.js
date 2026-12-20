@@ -116,7 +116,7 @@ function glassShader(source) {
   return layerShader(traceGlassShader(source));
 }
 
-function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
+function commands(renderer, frame, ranked, accurate, incomplete, passMode, exactLayers) {
   const draws = new Map();
   const deep = [];
   const native = Boolean(renderer.device);
@@ -195,11 +195,11 @@ function commands(renderer, frame, ranked, accurate, incomplete, passMode) {
   draws.glassShader = glassShader;
   draws.bindGlassMaps = bindGlassMaps;
   draws.mapGlass = mapGlass;
-  draws.peel = (batches, lights) => peelLayers(renderer, batches, lights, accurate, incomplete);
+  draws.peel = (batches, lights) => peelLayers(renderer, batches, lights, accurate || exactLayers, incomplete);
   return draws;
 }
 
-export function activateDepthMode(parts, mode, report = () => {}, measure) {
+export function activateDepthMode(parts, mode, report = () => {}, measure, exactLayers = false) {
   const accurate = mode === 'accurate';
   const rayTree = cachedGlassTree(accurate);
   for (const part of parts) setFlushOrder(part, null);
@@ -215,25 +215,44 @@ export function activateDepthMode(parts, mode, report = () => {}, measure) {
     renderer.depthReport = result;
     function incomplete(part, triangles = 0) {
       notes.push({ reason: 'unchecked', part, triangles });
-      if (accurate) throw new RangeError('Accurate depth could not finish ' + part + '. Reduce overlapping geometry or select realtime.');
+      if (accurate || (exactLayers && part.startsWith('transparent layer'))) throw new RangeError('Accurate depth could not finish ' + part + '. Reduce overlapping geometry or select realtime.');
     }
     const missing = notes.find(note => note.reason === 'unchecked' || note.reason === 'rank-overflow');
     if (accurate && missing) throw new RangeError('Accurate depth could not resolve ' + missing.part + '. Simplify the contact or select realtime.');
-    const draws = commands(renderer, frame, ranked, accurate, incomplete, passMode);
+    const draws = commands(renderer, frame, ranked, accurate, incomplete, passMode, exactLayers);
     if (renderer.batches.some(batch => batch.parts.some(({ material }) => material.transmission > 0 && material.thickness > 0))) {
       const planes = renderer.clip?.values ?? renderer.clipPlaneValues;
       const count = renderer.clip?.count ?? renderer.clipPlaneCount ?? 0;
-      draws.rayTree = rayTree(views, incomplete, planes?.subarray(0, count * 4));
+      const rays = views.slice();
+      const seen = new Set(views.map(view => view.source));
+      for (const batch of renderer.batches) {
+        for (const source of batch.parts) {
+          if (!(source.material.transmission > 0) || seen.has(source) || source.visible === false || source.visibility?.visible === false) continue;
+          seen.add(source);
+          const { geometry, matrix, skin, morph } = source;
+          if (skin || morph) {
+            const positions = worldPositionsOf(source, skin?.preserveVolume || skin?.mode === 2 ? skinPositionsDualQuaternion : undefined);
+            rays.push({ source, matrix: IDENTITY, geometry: { ...geometry, positions } });
+          } else rays.push({ source, matrix, geometry });
+        }
+      }
+      draws.rayTree = rayTree(rays, incomplete, planes?.subarray(0, count * 4));
+      draws.rayShells = new Map();
+      for (const { source } of rays) {
+        if (source.material.transmission > 0) draws.rayShells.set(source, draws.rayShells.size + 1);
+      }
     }
     return draws;
   }
+  resolve.exactLayers = exactLayers;
   resolve.mode = mode;
   resolve.program = startDepthProgram;
   resolve.crowdFeedback = crowdFeedback;
   frameFlushes.set(parts, resolve);
 }
 
-export function coplanarMode(mode) {
+export function coplanarMode(mode, { exactLayers = false } = {}) {
+  if (typeof exactLayers !== 'boolean') throw new TypeError('Pass a boolean for exactLayers.');
   if (mode !== 'realtime' && mode !== 'accurate') throw new TypeError("Pass 'realtime' or 'accurate' to coplanarMode.");
-  return Object.assign(parts => activateDepthMode(parts, mode), { mode });
+  return Object.assign(parts => activateDepthMode(parts, mode, undefined, undefined, exactLayers), { mode, exactLayers });
 }

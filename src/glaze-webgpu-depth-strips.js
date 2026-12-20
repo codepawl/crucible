@@ -32,24 +32,34 @@ fn findLayer(input: VertexOutput${sample}) {
 `;
 }
 
-export function replayStrips(layers, encoder, rows, limit, draw, composite) {
+export function replayStrips(layers, encoder, rows, limit, draw, composite, glass) {
   const { canvas: { width, height }, msaaDepthView } = layers.renderer;
-  for (let y = 0; y < height; y += rows) {
-    const clip = pass => pass.setScissorRect(0, y, width, Math.min(rows, height - y));
-    for (let layer = 0; layer < limit; layer++) {
-      encoder.clearBuffer(layers.targets[layer % 2]);
-      const search = encoder.beginRenderPass({
-        colorAttachments: [],
-        depthStencilAttachment: { view: msaaDepthView, depthReadOnly: true },
-      });
-      clip(search);
-      draw(search, layer === 0 ? 'first' : 'find', 1 - layer % 2);
-      search.end();
-      const pass = composite(false);
-      clip(pass);
-      draw(pass, 'replay', layer % 2);
-      pass.end();
+  // A glass pixel can read a different strip. Freeze the background for a
+  // whole layer and recompute each strip's earlier depths without compositing.
+  const rounds = glass ? limit : 1;
+  for (let round = 0; round < rounds; round++) {
+    glass?.generateMips?.(encoder);
+    for (let y = 0; y < height; y += rows) {
+      const clip = pass => pass.setScissorRect(0, y, width, Math.min(rows, height - y));
+      for (let layer = 0; layer < (glass ? round + 1 : limit); layer++) {
+        encoder.clearBuffer(layers.targets[layer % 2]);
+        const search = encoder.beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: { view: msaaDepthView, depthReadOnly: true },
+        });
+        clip(search);
+        draw(search, layer === 0 ? 'first' : 'find', 1 - layer % 2);
+        search.end();
+        if (glass && layer < round) continue;
+        const pass = composite(false);
+        clip(pass);
+        draw(pass, 'replay', layer % 2);
+        pass.end();
+      }
     }
+    if (glass && round + 1 < limit) encoder.beginRenderPass({
+      colorAttachments: [{ view: layers.renderer.msaaColorView, resolveTarget: glass.sceneView, loadOp: 'load', storeOp: 'store' }],
+    }).end();
   }
   const last = composite(true);
   draw(last, 'light', 0);

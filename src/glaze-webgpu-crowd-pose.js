@@ -1,19 +1,26 @@
 import { mat4, vec3 } from 'gl-matrix';
-import { hasCrowdSampler, sampleCrowd } from './flush-crowd.js';
+import { computeCrowd } from './glaze-webgpu-crowd-compute.js';
+import { nativeCrowdTransform, hasCrowdSampler, sampleCrowd } from './flush-crowd.js';
 
 // A registered sampler returns world positions. Use a private stream per actor
 // so the usual model matrix, picking and shadows all see the same pose.
 export function uploadCrowdPoses(renderer, frame) {
   if (!renderer.frameFlush?.mode) return;
   const slots = new Map();
+  let encoder;
   for (const batch of renderer.batches) {
     const part = batch.parts[0];
     if (!part.crowd) continue;
     const key = part.crowd;
     const slot = slots.get(key) ?? 0;
     slots.set(key, slot + 1);
-    uploadCrowdPose(renderer, batch, frame, slot);
+    const transform = nativeCrowdTransform();
+    if (transform && !hasCrowdSampler(part)) {
+      encoder ??= renderer.device.createCommandEncoder();
+      computeCrowd(renderer, batch, transform, frame.time ?? 0, slot, encoder);
+    } else uploadCrowdPose(renderer, batch, frame, slot);
   }
+  if (encoder) renderer.device.queue.submit([encoder.finish()]);
 }
 
 function uploadCrowdPose(renderer, batch, frame, slot) {
