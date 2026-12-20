@@ -45,7 +45,11 @@ test('arguments set the size and the scenes and refuse unknown options', () => {
 });
 
 test('the scenes include the look diff frames and a plain scene with unique names', () => {
-  const names = parityFrames({ width: 960, height: 540 }).map(frame => frame.name);
+  const frames = parityFrames({ width: 960, height: 540 });
+  for (const name of ['light-shading', 'light-shading-hdri', 'light-shading-cascades']) {
+    assert.equal(frames.find(frame => frame.name === name)?.patch?.rendererOptions?.shading, 'light', name);
+  }
+  const names = frames.map(frame => frame.name);
   assert.ok(names.includes('plain-pbr'));
   assert.ok(names.includes('look-toon-lines'));
   assert.equal(new Set(names).size, names.length);
