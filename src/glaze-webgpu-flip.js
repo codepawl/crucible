@@ -1,3 +1,4 @@
+import { flowPressure } from './glaze-webgpu-flow-pressure.js';
 import { movingPressure } from './glaze-webgpu-moving-pressure.js';
 import { pressurePatches, refinedPressure, applyFinePressure } from './glaze-webgpu-refined-pressure.js';
 import { meshPressure } from './glaze-webgpu-mesh-pressure.js';
@@ -137,7 +138,7 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
 `;
 
 export function createWebGpuFlip(device, options) {
-  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell', 'triangles', 'refinePressure', 'movingPressure'], 'liquid volume');
+  rejectUnknownKeys(options, ['size', 'origin', 'cellSize', 'solid', 'particles', 'source', 'blend', 'speedLimit', 'particlesPerSecond', 'iterations', 'frequency', 'viscosity', 'surfaceTension', 'markersPerCell', 'triangles', 'refinePressure', 'movingPressure', 'wetCellBudget'], 'liquid volume');
   const { size, origin, cellSize, solid, particles, source = particles, blend = .96, speedLimit = 5, particlesPerSecond = 0, iterations = 24, frequency = 96 } = options;
   if (!Array.isArray(size) || size.length !== 3 || !Array.isArray(origin) || origin.length !== 3) {
     throw new RangeError('Pass three dimensions and three origin coordinates.');
@@ -222,7 +223,13 @@ export function createWebGpuFlip(device, options) {
     throw new TypeError('Enable meshPressure before requesting pressure refinement.');
   }
   if (typeof moving !== 'boolean' || (moving && !refinePressure)) throw new TypeError('Enable refinePressure for movingPressure.');
-  const patches = refinePressure ? pressurePatches(size, triangles.mask, weights) : null;
+  const flow = options.wetCellBudget !== undefined;
+  const budget = flow ? options.wetCellBudget : 0;
+  if (flow) {
+    boundedInteger(budget, 'wetCellBudget', 1, Math.min(262144, cells), 1);
+    if (!moving) throw new TypeError('Enable movingPressure before setting wetCellBudget.');
+  }
+  const patches = flow ? { count: budget * 8, lookup: new Uint32Array(cells + budget) } : refinePressure ? pressurePatches(size, triangles.mask, weights) : null;
   const refine = Boolean(patches?.count);
   if (refine && patches.count > (moving ? 2097152 : 4194240)) throw new RangeError('Reduce the number of refined boundary cells.');
   const usage = GPUBufferUsage;
@@ -271,7 +278,8 @@ export function createWebGpuFlip(device, options) {
     device.queue.writeBuffer(buffers[17], 0, patches.lookup);
     for (const bytes of [16, 8, 4, 4, moving ? 64 : 16]) buffers.push(allocate(patches.count * bytes));
   }
-  const code = kernel(triangles, refine, moving) + collision + (refine ? refinedPressure(moving) : '') + (moving ? movingPressure : '') + (material ? constants + liquidMaterial : '');
+  if (flow) buffers[23] = allocate(4);
+  const code = kernel(triangles, refine, moving) + collision + (refine ? refinedPressure(moving, flow) : '') + (moving ? movingPressure(flow) : '') + (flow ? flowPressure : '') + (material ? constants + liquidMaterial : '');
   const module = device.createShaderModule({ code });
   const groups = [Math.ceil(width / 8), Math.ceil(height / 4), Math.ceil(depth / 4)];
   function stage(entryPoint, bindings, resources = buffers, workgroups = groups) {
@@ -308,11 +316,14 @@ export function createWebGpuFlip(device, options) {
   function setupRefinement() {
     const work = [Math.ceil(patches.count / 64)];
     const prepare = stage('prepareLinks', [0, 13, 16, 17, 18], buffers, work);
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    prepare(pass);
-    pass.end();
-    device.queue.submit([encoder.finish()]);
+    const map = flow && stage('mapWater', [0, 5, 17, 23]);
+    if (!flow) {
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      prepare(pass);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+    }
     const divergence = stage('fineDivergence', [0, 3, 5, 16, 17, 18, 19, 20], buffers, work);
     const swap = buffers.slice();
     swap[20] = buffers[21];
@@ -323,6 +334,10 @@ export function createWebGpuFlip(device, options) {
     const adapt = moving && stage('movingPressure', [0, 3, 16, 17, 18, 19, 20, 22], buffers, work);
     const correct = stage('fineProject', [0, 3, 17, 18, 19, 20, 22], buffers, work);
     return pass => {
+      if (map) {
+        map(pass);
+        prepare(pass);
+      }
       divergence(pass);
       for (let i = 0; i < 8; i++) {
         even(pass);
@@ -333,7 +348,7 @@ export function createWebGpuFlip(device, options) {
     };
   }
   const refineStep = refine && setupRefinement();
-  const refinement = refine ? { cellSize: cellSize / 2, count: patches.count, minimumSpacing: moving ? cellSize / 4 : cellSize / 2, openings: buffers[18], residual: buffers[19], field: buffers[22] } : null;
+  const refinement = refine ? { cellSize: cellSize / 2, count: patches.count, wetCount: buffers[23], lookup: buffers[17], minimumSpacing: moving ? cellSize / 4 : cellSize / 2, openings: buffers[18], residual: buffers[19], field: buffers[22] } : null;
   const seed = particles.slice();
   const settings = new Float32Array([0, 0, blend, speedLimit]);
   const schedule = new Uint32Array(settings.buffer);
@@ -347,6 +362,10 @@ export function createWebGpuFlip(device, options) {
       schedule[1] = Math.floor(next) - Math.floor(recycled);
       device.queue.writeBuffer(control, 0, settings);
       const encoder = device.createCommandEncoder();
+      if (flow) {
+        encoder.clearBuffer(buffers[17]);
+        encoder.clearBuffer(buffers[23]);
+      }
       encoder.clearBuffer(sums);
       const pass = encoder.beginComputePass();
       scatter(pass);
@@ -372,6 +391,10 @@ export function createWebGpuFlip(device, options) {
     if (contacts) device.queue.writeBuffer(contacts, 0, new Uint32Array(1));
     device.queue.writeBuffer(markers, 0, seed);
     const encoder = device.createCommandEncoder();
+    if (flow) {
+      encoder.clearBuffer(buffers[17]);
+      encoder.clearBuffer(buffers[23]);
+    }
     if (refine) {
       encoder.clearBuffer(buffers[19]);
       encoder.clearBuffer(buffers[22]);

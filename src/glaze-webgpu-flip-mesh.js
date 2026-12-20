@@ -94,6 +94,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  var continuity=0.;
  var reach=0.;
  var trail=0.;
+ var curve=vec3f(0.);
  var tangent=marker.velocity.xyz/max(.00001,speed);
  var support=1.;
  if(adaptive){
@@ -143,6 +144,12 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
      trail=min(26.,speed*min(1./48.,1.3*grid.exposure)/grid.cell);
     }
     if(link.w>0.){
+     let direction=sign(dot(tangent,link.xyz));
+     let duration=min(.085,grid.cell*link.w/max(speed,.5));
+     let gravity=vec3f(0.,-9.81,0.);
+     let arch=-.125*(gravity-link.xyz*dot(gravity,link.xyz))*duration*duration/grid.cell;
+     let bend=arch+.28*link.w*(direction*tangent-link.xyz);
+     curve=bend*min(1.,3.1/max(length(bend),.001));
      tangent=link.xyz;
      reach=link.w+1.5;
      continuity=max(continuity,max(.72,.98*sparsity));
@@ -154,7 +161,7 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
  let radius=grid.radius/grid.cell*mix(.68,1.,support)*(1.+.13*continuity);
  let extent=min(radius*7.,radius+speed*grid.exposure/grid.cell)*mix(.43,1.,support)*(1.+.52*continuity);
  ${triangles ? clipStretch : ''}
- let bounds=vec3f(radius)+abs(tangent)*max(max(extent,reach),trail);
+ let bounds=vec3f(radius+min(2.,trail*.1))+abs(curve)+abs(tangent)*max(max(extent,reach),trail);
  let low=max(vec3i(1),vec3i(floor(center-bounds)));
  let high=min(vec3i(grid.size)-2,vec3i(ceil(center+bounds)));
  for(var z=low.z;z<=high.z;z++){
@@ -164,7 +171,11 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     let delta=vec3f(coordinate)-center;
     let axial=dot(delta,tangent);
     ${triangles ? "if(axial>forward||axial<backward){continue;}" : ""}
-    let radial=delta-axial*tangent;
+    let t=clamp(axial/max(reach,.001),0.,1.);
+    let seconds=clamp(min(axial,0.)*grid.cell/max(speed,.5),-.034,0.);
+    let falling=vec3f(0.,-4.905*seconds*seconds/grid.cell,0.);
+    let radial=delta-axial*tangent-4.*t*(1.-t)*curve-(falling-dot(falling,tangent)*tangent);
+
     let ratio=axial/extent;
     let cap=max(0.,abs(axial)-.54*(extent-radius))/radius;
     let axialFalloff=mix(ratio*ratio*ratio*ratio,cap*cap,grid.rounding);
@@ -175,10 +186,12 @@ fn splat(@builtin(global_invocation_id) id:vec3u){
     }
     if(reach>0.&&axial>=0.&&axial<=reach){
      let taper=smoothstep(0.,.25,axial/reach)*(1.-smoothstep(.8,1.,axial/reach));
-     let core=1.-dot(radial,radial)/(radius*radius*1.12);
-     weight=max(weight,core*(1.23+.19*taper));
+     let core=1.-dot(radial,radial)/(radius*radius*(1.10-.19*t));
+     weight=max(weight,core*(1.26+.18*taper));
     }
-    if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*mix(weight,1.,.75*continuity)*(1.+.65*continuity))));}
+    if(weight>0.${boundary ? " && !insideRock(grid.origin+vec3f(coordinate)*grid.cell)" : ""}){
+     ${triangles ? 'if(firstFace(marker.position.xyz,delta*grid.cell).w<=1.){continue;}' : ''}
+     atomicAdd(&density[address(coordinate)],u32(round(1024.*weight*weight*mix(weight,1.,.75*continuity)*(1.+.65*continuity))));}
    }
   }
  }
@@ -242,12 +255,13 @@ fn connect(@builtin(global_invocation_id) coordinate:vec3u){
   if(inside==(value(i+stride[axis])>=grid.level)){continue;}
   let a=stride[(axis+1u)%3u];
   let b=stride[(axis+2u)%3u];
-  let start=atomicAdd(&draw.count,6u);
-  if(start+6u>arrayLength(&indices)){atomicStore(&draw.overflow,1u);return;}
   let first=lookup[i];
   let second=lookup[i-select(b,a,inside)];
   let third=lookup[i-a-b];
   let fourth=lookup[i-select(a,b,inside)];
+  ${triangles ? clipQuad : ''}
+  let start=atomicAdd(&draw.count,6u);
+  if(start+6u>arrayLength(&indices)){atomicStore(&draw.overflow,1u);return;}
   indices[start]=first;
   indices[start+1u]=second;
   indices[start+2u]=third;
@@ -323,7 +337,7 @@ export function createWebGpuFlipMesh(device, options) {
     ...(adaptive ? [stage('classify', [0, 1, 7], [Math.ceil(particles.size / 2048)])] : []),
     stage('splat', volume ? [0, 1, 2, 7, 8, 9, ...(triangles ? [13] : [])] : [0, 1, 2, 7], [Math.ceil(particles.size / 2048)]),
     stage('extract', [0, 2, 3, 4, 6]),
-    stage('connect', [0, 2, 3, 5, 6]),
+    stage('connect', [0, 2, 3, 5, 6, ...(triangles ? [4, 8, 13] : [])]),
     stage('finish', [6], [1]),
   ];
   function update(encoder) {
@@ -361,4 +375,14 @@ const clipStretch = `
  let sweep=tangent*max(max(extent,reach),trail)*grid.cell;
  let forward=max(max(extent,reach),trail)*firstFace(marker.position.xyz,sweep).w;
  let backward=-max(max(extent,reach),trail)*firstFace(marker.position.xyz,-sweep).w;
+`;
+
+// Surface nets can bridge a thin wall even after clipping the particle kernels.
+const clipQuad = `
+  let firstPoint=vertices[first].position.xyz;
+  let secondPoint=vertices[second].position.xyz;
+  let thirdPoint=vertices[third].position.xyz;
+  let fourthPoint=vertices[fourth].position.xyz;
+  if(firstFace(firstPoint,secondPoint-firstPoint).w<=1.||firstFace(secondPoint,thirdPoint-secondPoint).w<=1.||firstFace(thirdPoint,fourthPoint-thirdPoint).w<=1.||
+     firstFace(fourthPoint,firstPoint-fourthPoint).w<=1.||firstFace(firstPoint,thirdPoint-firstPoint).w<=1.){continue;}
 `;

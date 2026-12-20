@@ -21,8 +21,8 @@ export function pressurePatches(size, mask, weights) {
   return { lookup, count: parents.length * 8 };
 }
 
-export const refinedPressure = moving => `
-@group(0) @binding(17) var<storage,read> patches:array<u32>;
+export const refinedPressure = (moving, flow) => `
+@group(0) @binding(17) var<storage,${flow ? 'read_write' : 'read'}> patches:array<u32>;
 @group(0) @binding(18) var<storage,read_write> links:array<vec4f>;
 @group(0) @binding(19) var<storage,read_write> fineRow:array<vec2f>;
 @group(0) @binding(20) var<storage,read_write> fineRead:array<f32>;
@@ -44,6 +44,7 @@ fn prepareLinks(@builtin(global_invocation_id) id:vec3u){
  let j=id.x;
  if(j>=arrayLength(&links)){return;}
  let i=parentOf(j);
+ ${flow ? 'if(i==0u){return;} if(rock[i]==rock[i+1u]&&all(aperture[i].xyz==vec3f(1.))){links[j]=vec4f(1.,1.,1.,4095.);return;}' : ''}
  let coord=vec3u(i%grid.dims.x,(i/grid.dims.x)%grid.dims.y,i/(grid.dims.x*grid.dims.y));
  let start=grid.origin+(vec3f(coord)+.25+.5*vec3f(corner(j&7u)))*grid.cell;
  var openings=vec3f(0.);
@@ -73,12 +74,13 @@ fn fineDivergence(@builtin(global_invocation_id) id:vec3u){
  if(j>=arrayLength(&fineRow)){return;}
  let i=parentOf(j);
  fineRead[j]=0.;
+ if(i==0u){fineRow[j]=vec2f(0.);return;}
  if(faces[i].w<=0.){fineRow[j]=vec2f(0.);return;}
  var flux=0.;
  var diagonal=0.;
  for(var k=0u;k<3u;k++){
-  let low=field[i-strides()[k]][k];
-  let high=field[i][k];
+  let low=${flow ? "subface(i-strides()[k],k,j)" : "field[i-strides()[k]][k]"};
+  let high=${flow ? "subface(i,k,j)" : "field[i][k]"};
   for(var side=0u;side<2u;side++){
    let positive=side!=0u;
    let next=neighbour(j,i,k,positive);

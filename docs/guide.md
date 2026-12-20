@@ -44,6 +44,14 @@ A 9 mm grid now reaches 2.25 mm near the wall. The solver reserves space for the
 
 The first level keeps its original buffer layout. After those records, each child has three more four-float records. The first contains the open link mask, squared flux errors before and after projection, and speed. A zero mask means the second split is inactive. The other two records hold the eight pressure corrections in velocity units. Read them only for active splits.
 
+### Refine the entire stream
+
+Pass `wetCellBudget` with both pressure options enabled. The GPU maps occupied interior cells after each coarse projection, including water away from the mesh. A 9 mm grid with this setting uses 4.5 mm cells throughout the stream. Local motion and flux differences determine which cells split again to 2.25 mm.
+
+The budget counts coarse cells and cannot exceed the smaller of the grid size and 262144. The GPU buffer `volume.refinement.wetCount` holds the number requested in the last step as one unsigned integer. If demand exceeds the budget, the remaining cells keep their coarse solution. Increase the budget if this happens, since assignment order can vary between steps.
+
+The surface pass bends narrow strands along the flow and checks the path to each density sample against the rock triangles. It also rejects surface quads whose edges or shared diagonal cross the mesh.
+
 ## Resolve pressure and narrow streams near rock
 
 Set `meshPressure: true` in `createTriangleBins` to estimate the open fraction of each link between neighbouring pressure cells.

@@ -20,3 +20,4 @@
 - entry:glaze-webgpu: Include mesh pressure sampling and directional surface reconstruction.
 - entry:glaze-webgpu: Include the optional local pressure solve and particle trajectory sampling.
 - entry:glaze-webgpu: Add the optional second pressure split and upstream particle search.
+- entry:glaze-webgpu: Rebuild the occupied cell map and check lateral samples and surface edges against triangles.

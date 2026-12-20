@@ -1,4 +1,4 @@
-export const movingPressure = `
+export const movingPressure = flow => `
 // Each moving child owns a local 2x2x2 pressure solve. The parent sets
 // all six boundary fluxes. Only the twelve internal links can change.
 fn internalBit(c:u32,k:u32)->u32{
@@ -29,8 +29,8 @@ fn movingPressure(@builtin(global_invocation_id) id:vec3u){
  var low=vec3f(0.);
  var high=vec3f(0.);
  for(var k=0u;k<3u;k++){
-  let a=field[i-strides()[k]][k];
-  let b=field[i][k];
+  let a=${flow ? "subface(i-strides()[k],k,j)" : "field[i-strides()[k]][k]"};
+  let b=${flow ? "subface(i,k,j)" : "field[i][k]"};
   let t=.5*f32((j>>k)&1u);
   let left=neighbour(j,i,k,false);
   let right=neighbour(j,i,k,true);

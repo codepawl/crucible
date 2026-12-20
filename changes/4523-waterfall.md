@@ -18,3 +18,4 @@
 - Project pressure through partially blocked mesh faces and connect narrow streams along the flow.
 - Refine pressure in cells cut by triangles and reconstruct narrow falling streams from nearby particle trajectories.
 - Let moving water trigger another pressure split near rock and trace narrow stream tips in both directions.
+- Refine pressure across moving streams and clip the reconstructed surface against rock. Try the Kyoto waterfall on the showcase.
