@@ -95,8 +95,9 @@ export function webGpuMaterialMapKey(parts, viewTransform) {
   return `${viewTransform ?? 'aces'}|${frameFlushes.get(parts)?.mode ?? ''}` + parts.map(part => {
     const material = part.material ?? {};
     const key = `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${mapId(material.layerMaps)}:${mapId(material.layers)}:${mapId(material.splat)}:${mapId(material.surfaceCover)}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
-    const glass = [material.transmission, material.thickness, material.roughness, material.ior, material.attenuationColor, material.attenuationDistance, material.glassBoundary, material.dielectricPriority];
-    return [key, material.alphaMode, material.throughGlass, material.transmission ? glass.join(':') : ''].join(':');
+    const glass = [material.transmission, material.thickness, material.roughness, material.ior, material.attenuationColor, material.attenuationDistance, material.glassBoundary, material.dielectricPriority, material.mediumContinues];
+    const liquidTag = material.tag === 'liquid' || material.tag === 'foam' ? material.tag : '';
+    return [key, material.alphaMode, material.throughGlass, liquidTag, material.transmission ? glass.join(':') : ''].join(':');
   }).join(';');
 }
 

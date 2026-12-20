@@ -465,7 +465,7 @@ export function recordWebGpuMirrorFrame(renderer, frame, environment) {
   let activePipelineKey = null;
   let activeFrameBindGroup = null;
   for (const batch of renderer.rankedBatches ?? renderer.batches) {
-    if (batch.shadowOnly || batch.glass || batch.blendMode !== 'opaque' || batch.waterReflection) continue;
+    if (batch.shadowOnly || batch.glass || batch.inLiquidPass || batch.blendMode !== 'opaque' || batch.waterReflection) continue;
     const resolved = renderer.ensureMirrorLitPipeline(batch, target.format);
     if (resolved.key !== activePipelineKey) {
       pass.setPipeline(resolved.pipeline);

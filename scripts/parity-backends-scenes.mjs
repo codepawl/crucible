@@ -148,6 +148,83 @@ function thinGlassScene({ studio = false, hdri } = {}) {
   return recipe;
 }
 
+// Thick glass, nested shells, overlapping refraction layers, additive behind/through glass, and liquid/foam (#4363).
+function thickGlassScene({ nested = false, layered = false, roughness = 0.04 } = {}) {
+  const recipe = thinGlassScene();
+  const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+  Object.assign(ceramic, {
+    color: [0.88, 0.96, 1],
+    roughness,
+    transmission: 1,
+    ior: 1.52,
+    thickness: 0.45,
+    attenuationColor: [0.55, 0.85, 0.98],
+    attenuationDistance: 0.9,
+  });
+  if (nested) {
+    recipe.materials.push({
+      id: 'inner-glass',
+      color: [1, 0.86, 0.68],
+      metallic: 0,
+      roughness: 0.05,
+      transmission: 1,
+      ior: 1.45,
+      thickness: 0.25,
+      attenuationColor: [0.95, 0.55, 0.25],
+      attenuationDistance: 0.6,
+    });
+    recipe.geometries.push({ id: 'outer-shell', type: 'sphere', radius: 0.42, segments: 28 }, { id: 'inner-shell', type: 'sphere', radius: 0.21, segments: 24 });
+    recipe.nodes.push(
+      { id: 'outer-glass', geometry: 'outer-shell', material: 'ceramic', translation: [0.25, 0.55, 0.4] },
+      { id: 'inner-glass', geometry: 'inner-shell', material: 'inner-glass', translation: [0.25, 0.55, 0.4] },
+    );
+  }
+  if (layered) {
+    recipe.geometries.push({ id: 'glass-orb', type: 'sphere', radius: 0.28, segments: 28 });
+    recipe.nodes.push(
+      { id: 'lens-back', geometry: 'glass-orb', material: 'ceramic', translation: [-0.05, 0.52, -0.35] },
+      { id: 'lens-front', geometry: 'glass-orb', material: 'ceramic', translation: [0.22, 0.52, 0.48] },
+    );
+  }
+  return recipe;
+}
+
+function glassAdditiveScene() {
+  const recipe = thickGlassScene();
+  recipe.materials.push(
+    { id: 'beam-behind', color: [0.95, 0.42, 0.14], metallic: 0, roughness: 0.5, emission: 2.2, alphaMode: 'add', opacity: 0.85, doubleSided: true },
+    { id: 'beam-through', color: [0.2, 0.85, 1], metallic: 0, roughness: 0.5, emission: 2.0, alphaMode: 'add', opacity: 0.75, doubleSided: true },
+  );
+  recipe.geometries.push({ id: 'beam-pane', type: 'box', width: 0.65, height: 0.45, depth: 0.03 });
+  recipe.nodes.push(
+    { id: 'beam-behind', geometry: 'beam-pane', material: 'beam-behind', translation: [-0.25, 0.48, -0.85] },
+    { id: 'beam-through', geometry: 'beam-pane', material: 'beam-through', translation: [0.25, 0.58, -0.4] },
+  );
+  return recipe;
+}
+
+function liquidFoamScene() {
+  const recipe = plainPbrScene();
+  recipe.environment = {
+    ...recipe.environment,
+    liquid: { thickness: 0.65, ior: 1.33, refraction: 1.2, scattering: 1.4, foamOpacity: 0.7, foamSoftness: 0.6 },
+  };
+  recipe.materials.push(
+    { id: 'liquid-body', color: [0.28, 0.68, 0.82], metallic: 0, roughness: 0.06, tag: 'liquid' },
+    { id: 'foam-crest', color: [0.94, 0.97, 1], metallic: 0, roughness: 0.7, tag: 'foam' },
+  );
+  recipe.geometries.push(
+    { id: 'liquid-drop', type: 'sphere', radius: 0.34, segments: 28 },
+    { id: 'foam-puff', type: 'sphere', radius: 0.18, segments: 20 },
+  );
+  recipe.nodes.push(
+    { id: 'liquid-drop', geometry: 'liquid-drop', material: 'liquid-body', translation: [0.2, 0.5, 0.45] },
+    { id: 'foam-puff', geometry: 'foam-puff', material: 'foam-crest', translation: [-0.28, 0.42, 0.52] },
+  );
+  recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.35, 0.1] };
+  return recipe;
+}
+
 // Cascaded sun shadows (#4362). A low sun from the left throws long shadows across the visible floor. The port
 // measures the same FLIP as plain-pbr (about 0.003). With the WebGPU slices switched off the near scenes measure 0.008
 // to 0.022, so read the cascade rows against plain-pbr and not only against the 0.02 limit.
@@ -1202,6 +1279,67 @@ const PATCHED_SCENES = Object.freeze([
       ],
       frame: { time: 1.7, wind: 0.8, loop: { seconds: 4 } },
     }),
+  },
+  // Full glass, liquid and foam parity (#4363).
+  { name: 'thick-glass', recipe: () => thickGlassScene(), patch: () => ({}) },
+  { name: 'thick-glass-nested', recipe: () => thickGlassScene({ nested: true }), patch: () => ({}) },
+  { name: 'thick-glass-layered', recipe: () => thickGlassScene({ layered: true }), patch: () => ({}) },
+  {
+    name: 'glass-medium-continues',
+    recipe: () => thickGlassScene(),
+    patch: () => ({ partFields: [{ names: ['cradle'], materialFields: { mediumContinues: true } }] }),
+  },
+  { name: 'glass-rough', recipe: () => thickGlassScene({ roughness: 0.34 }), patch: () => ({}) },
+  {
+    name: 'glass-combos',
+    recipe: () => thickGlassScene({ roughness: 0.12 }),
+    textures: 'tex-metal-rough',
+    patch: () => ({
+      rendererOptions: { clipPlanes: [CLIP_HEIGHT] },
+      partFields: [{ names: ['cradle'], fields: { vertexColorRamp: true }, materialFields: { alphaMode: 'blend', opacity: 0.55, metallic: 0.65, dispersion: 0.4 } }],
+    }),
+  },
+  {
+    name: 'glass-probe',
+    recipe: () => thickGlassScene({ roughness: 0.08 }),
+    patch: () => ({
+      partFields: [{ names: ['cradle'], materialFields: { environmentProbe: 'room' } }],
+    }),
+  },
+  {
+    name: 'glass-sdr-single-sample',
+    recipe: () => thickGlassScene(),
+    patch: () => ({
+      rendererOptions: { hdr: false, samples: 1, shading: 'light' },
+    }),
+  },
+  {
+    name: 'glass-skinned-bent',
+    recipe: skinnedBarScene,
+    time: SKIN_TIME,
+    patch: () => ({
+      partFields: [{ names: ['bar'], materialFields: { color: [0.85, 0.95, 1], roughness: 0.05, transmission: 1, ior: 1.5, thickness: 0.28, attenuationColor: [0.6, 0.85, 1], attenuationDistance: 0.7 } }],
+    }),
+  },
+  {
+    name: 'glass-morphed-lifted',
+    recipe: morphedBoxScene,
+    time: MORPH_TIME,
+    patch: () => ({
+      partFields: [{ names: ['panel'], materialFields: { color: [0.9, 0.95, 1], roughness: 0.06, transmission: 1, ior: 1.5, thickness: 0.3, attenuationColor: [0.7, 0.9, 1], attenuationDistance: 0.8 } }],
+    }),
+  },
+  {
+    name: 'glass-additive-through',
+    recipe: glassAdditiveScene,
+    patch: () => ({
+      partFields: [{ names: ['beam-through'], materialFields: { throughGlass: true } }],
+    }),
+  },
+  {
+    name: 'tag-liquid-foam',
+    recipe: liquidFoamScene,
+    patch: () => ({}),
   },
 ]);
 

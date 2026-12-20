@@ -105,7 +105,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   alphaCutoff: DRAWN,
   // Blended and additive parts draw in WebGL2's order and blend state (src/glaze-webgpu-translucent.js).
   alphaMode: refuse('alphaMode requires WebGL2 unless it is opaque, mask, blend or add (#4363)', value => isEmpty(value) || ['opaque', 'mask', 'blend', 'add'].includes(value)),
-  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain, water, armor, hair, fire, smoke, foliage, grass and impostor require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water', 'armor', 'hair', 'fire', 'smoke', 'foliage', 'grass', 'impostor'].includes(value)),
+  tag: refuse('material tags other than surface, gltf, floor, unlit, terrain, water, armor, hair, fire, smoke, foliage, grass, impostor, liquid and foam require WebGL2 (#4363)', value => isEmpty(value) || ['surface', 'gltf', 'floor', 'unlit', 'terrain', 'water', 'armor', 'hair', 'fire', 'smoke', 'foliage', 'grass', 'impostor', 'liquid', 'foam'].includes(value)),
   doubleSided: DRAWN,
   name: IGNORED,
   id: IGNORED,
@@ -120,7 +120,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   metallicRoughnessMap: TEXTURE_MAP,
   occlusionMap: TEXTURE_MAP,
   emissiveMap: TEXTURE_MAP,
-  // Thin glass is drawn; checkPart refuses the transmissive parts the glass pass does not draw (src/glaze-webgpu-glass.js).
+  // Transmissive glass, liquid and foam draw in the WebGPU glass/liquid pass (src/glaze-webgpu-glass-pass.js, #4363).
   transmission: DRAWN,
   ior: DRAWN,
   thickness: DRAWN,
@@ -128,8 +128,9 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   attenuationDistance: DRAWN,
   glassBoundary: DRAWN,
   dielectricPriority: DRAWN,
-  mediumContinues: refuse('mediumContinues (a glass cap with no back face) requires WebGL2 (#4363)', value => isEmpty(value) || value === false),
-  dispersion: refuse('dispersion requires WebGL2 (#4363)', value => isEmpty(value) || value === 0),
+  mediumContinues: DRAWN,
+  // WebGL2 validates dispersion in material-layers.js and does not read it in GLSL (agent-scene-capabilities.js).
+  dispersion: IGNORED,
   // The coat strength and roughness ride in the instance record (src/glaze-webgpu-surface-lobes.js).
   clearcoat: DRAWN,
   clearcoatRoughness: DRAWN,
@@ -195,7 +196,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   splat: DRAWN,
   subsurface: DRAWN,
   surfaceCover: DRAWN,
-  throughGlass: refuse('throughGlass requires WebGL2 (#4363)'),
+  throughGlass: DRAWN,
   // Bound during the `transmission` render pass (src/glaze-webgpu-passes.js, #4364).
   transmissionMap: DRAWN,
   waterGlint: DRAWN,
@@ -345,6 +346,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   flatBackground: DRAWN,
   explosionProgress: DRAWN,
   assemblyAmount: DRAWN,
+  liquid: DRAWN,
 });
 
 // Every environment key the WebGL2 renderer, src/lighting.js and the recipe resolver (ENVIRONMENT_FIELDS) read. Drawn keys
@@ -387,7 +389,7 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   sunBounce: IGNORED,
   objectReflections: IGNORED,
   floorSkyTrace: IGNORED,
-  liquid: IGNORED,
+  liquid: DRAWN,
   lines: IGNORED,
   clay: IGNORED,
   wind: IGNORED,

@@ -68,7 +68,7 @@ test('support check allows foliage, grass, impostor, windScale, frame.wind and f
     const verdict = supportsWebGpuGlazeScene([plainPart({ tag, windScale: 0.5 })]);
     assert.deepEqual(verdict, { supported: true, reasons: [], reason: null }, tag);
   }
-  assert.equal(supportsWebGpuGlazeScene([plainPart({ tag: 'liquid' })]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([plainPart({ tag: 'glitter' })]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([plainPart({ windScale: Number.NaN })]).supported, false);
 
   const baseFrame = { eye: [0, 1.5, 4], target: [0, 0.5, 0], fov: 45 };

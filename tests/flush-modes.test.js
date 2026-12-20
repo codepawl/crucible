@@ -392,8 +392,12 @@ test('a mode follows a scene and is explicit about backend support', () => {
     assert.equal(supportsWebGpuGlazeScene([light, glass], options).supported, true);
     const fromEnvironment = { hdr: true, environment: { resolveCoplanar: mode } };
     assert.equal(supportsWebGpuGlazeScene([light, glass], fromEnvironment).supported, true);
-    assert.equal(supportsWebGpuGlazeScene([light, glass], { ...fromEnvironment, resolveCoplanar: false }).supported, false);
-    assert.equal(supportsWebGpuGlazeScene([light, glass], { hdr: true }).supported, false);
+    assert.equal(supportsWebGpuGlazeScene([light, glass], { hdr: true }).supported, true);
+    const sampledActor = { ...tile('sampled-actor', 0, 1), crowd: {} };
+    setCrowdFlushSampler(sampledActor.crowd, part => part.geometry.positions);
+    assert.equal(supportsWebGpuGlazeScene([sampledActor], fromEnvironment).supported, true);
+    assert.equal(supportsWebGpuGlazeScene([sampledActor], { ...fromEnvironment, resolveCoplanar: false }).supported, false);
+    setCrowdFlushSampler(sampledActor.crowd, null);
     const sheets = Array.from({ length: 257 }, (_, i) => tile('sheet' + i, 0, 0.1));
     const renderer = {
       canvas: { width: 640, height: 480 }, device: { limits: { maxTextureArrayLayers: 256 } },
@@ -482,7 +486,7 @@ test('adaptive layers keep the accurate bound and reject excessive work before d
   assert.equal(depthBlock(renderer, 8 * 1048576), null);
 });
 
-test('sampled crowds and mapped transmissive poses require an explicit depth mode', () => {
+test('sampled crowds require an explicit depth mode and mapped transmissive poses draw with or without one', () => {
   const actor = { ...tile('actor', 0, 1), crowd: {} };
   const options = { hdr: true, resolveCoplanar: coplanarMode('accurate') };
   assert.equal(supportsWebGpuGlazeScene([actor], options).supported, false);
@@ -495,7 +499,7 @@ test('sampled crowds and mapped transmissive poses require an explicit depth mod
   glass.material = { transmission: 1, thickness: 0.5, map: { image: { width: 2, height: 2 } } };
   glass.morph = { weights: new Float32Array([1]) };
   assert.equal(supportsWebGpuGlazeScene([glass], options).supported, true);
-  assert.equal(supportsWebGpuGlazeScene([glass], { hdr: true }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([glass], { hdr: true }).supported, true);
 });
 
 test('ray tree skips transparent objects, encodes exits and refreshes moved vertices', () => {

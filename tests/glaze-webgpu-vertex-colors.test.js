@@ -134,7 +134,7 @@ test('sky visibility follows tangents and colours only on a traced draw', () => 
   assert.deepEqual(bound, ['p', 'n', 'uv', 'light', 't', 'c', 'sky']);
 });
 
-test('vertex colours, vertex alpha, sky visibility and coloured water draw on WebGPU, while glass stays on WebGL2', () => {
+test('vertex colours, vertex alpha, sky visibility, coloured water and glass draw on WebGPU', () => {
   assert.equal(supportsWebGpuGlazeScene([part()]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: traced })]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: traced, material: { ...surface, tag: 'water' } })]).supported, true, 'a water surface reads its sky visibility as foam');
@@ -143,14 +143,12 @@ test('vertex colours, vertex alpha, sky visibility and coloured water draw on We
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: triangle, lods: [{ geometry: { ...tinted, colorAlpha: new Float32Array(3) }, error: 1 }] })]).supported, true, 'colour alpha on a level of detail draws on WebGPU (#4364)');
   assert.equal(supportsWebGpuGlazeScene([part({ geometry: { ...triangle, vertexOpacity: new Float32Array(3) } })]).supported, true, 'vertexOpacity draws on WebGPU (#4364)');
   assert.equal(vertexColorRefusal(part({ geometry: { ...tinted, colorAlpha: new Float32Array(3), surfaceMasks: new Float32Array(3) } })), null, 'WebGL2 drops the alpha of a part with wear masks');
-  const refused = [
-    ['sky visibility on glass', part({ geometry: traced, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
-    ['colour alpha on glass', part({ geometry: { ...triangle, colorAlpha: new Float32Array(3) }, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
-    ['vertexOpacity on glass', part({ geometry: { ...triangle, vertexOpacity: new Float32Array(3) }, material: { ...surface, transmission: 1 } }), /on glass require WebGL2 \(#4363\)/],
-  ];
-  for (const [name, refusedPart, reason] of refused) {
-    const verdict = supportsWebGpuGlazeScene([refusedPart]);
-    assert.equal(verdict.supported, false, name);
-    assert.match(verdict.reasons.join(' '), reason, name);
+  for (const glassEntry of [
+    part({ geometry: tinted, material: { ...surface, transmission: 1 } }),
+    part({ geometry: traced, material: { ...surface, transmission: 1 } }),
+    part({ geometry: { ...triangle, colorAlpha: new Float32Array(3) }, material: { ...surface, transmission: 1 } }),
+    part({ geometry: { ...triangle, vertexOpacity: new Float32Array(3) }, material: { ...surface, transmission: 1 } }),
+  ]) {
+    assert.equal(supportsWebGpuGlazeScene([glassEntry]).supported, true);
   }
 });

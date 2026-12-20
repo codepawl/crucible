@@ -1228,7 +1228,7 @@ export class WebGPUGlazeRenderer {
     const layers = this.frameFlush?.mode && this.batches.some(batch => !batch.shadowOnly && (batch.glass || batch.blendMode === 'blend' || batch.blendMode === 'add'))
       ? (this.depthLayers ??= new WebGpuDepthLayers(this)) : null;
     if (layers && this.samples > 1) colorAttachment.storeOp = 'store';
-    const glassPass = this.glassModule ? (this.glassPass ??= new this.glassModule.WebGpuGlassPass(this)).prepareOpaquePass(colorAttachment, width, height) : null;
+    const glassPass = this.glassModule ? (this.glassPass ??= new this.glassModule.WebGpuGlassPass(this)).prepareOpaquePass(colorAttachment, width, height, Boolean(layers)) : null;
     const waterScenePass = this.hasBlendedWater && !this.transparent && !layers
       ? (this.waterScene ??= new this.waterModule.WebGpuWaterScene(this)).prepareOpaquePass(colorAttachment, width, height, Boolean(glassPass))
       : null;
@@ -1264,7 +1264,7 @@ export class WebGPUGlazeRenderer {
     this.blendBatches.length = 0;
 
     for (const batch of this.rankedBatches ?? this.batches) {
-      if (batch.shadowOnly || batch.glass || (layers && (batch.blendMode === 'add' || batch.blendMode === 'blend'))) continue;
+      if (batch.shadowOnly || batch.inLiquidPass || (layers && (batch.blendMode === 'add' || batch.blendMode === 'blend'))) continue;
       if (batch.blendMode !== 'opaque') {
         this.blendBatches.push(batch);
         continue;
@@ -1344,7 +1344,7 @@ export class WebGPUGlazeRenderer {
       blendRunTotal = depthBlends.length > 0 ? sortBlendRuns(this, depthBlends) : 0;
       if (blendRunTotal > 0) drawBlendCutouts(this, opaquePass, blendState, depthBlends);
       if (glassPass) {
-        opaquePass = glassPass.follow(opaquePass, encoder, { resolveTarget: waterScenePass ? waterScenePass.sceneView : resolveDestination, keepDepth: keepDepth || Boolean(waterScenePass), frameBindGroup: blendState.frameBindGroup, storeOp: waterScenePass ? 'store' : 'discard' });
+        opaquePass = glassPass.follow(opaquePass, encoder, { resolveTarget: waterScenePass ? waterScenePass.sceneView : resolveDestination, keepDepth: keepDepth || Boolean(waterScenePass), frameBindGroup: blendState.frameBindGroup, frame, environment, blendState, storeOp: waterScenePass ? 'store' : 'discard' });
         blendState.pipelineKey = null;
       }
       if (waterScenePass) {
@@ -1352,7 +1352,7 @@ export class WebGPUGlazeRenderer {
         blendState.pipelineKey = null;
       }
     }
-    if (this.blendBatches.length) recordTranslucentDraws(this, opaquePass, blendState, blendRunTotal);
+    if (this.blendBatches.length) recordTranslucentDraws(this, opaquePass, blendState, blendRunTotal, glassPass?.skippedAdditive);
     drawCalls += blendState.drawCalls;
     trianglesDrawn += blendState.trianglesDrawn;
     opaquePass.end();

@@ -5,7 +5,6 @@
 import { drawBlendRuns, sortBlendRuns } from './glaze-webgpu-blend-pass.js';
 import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
-import { isWebGpuGlass } from './glaze-webgpu-glass.js';
 
 const TRANSLUCENT_ALPHA_MODES = Object.freeze(['blend', 'add']);
 
@@ -48,22 +47,13 @@ export function litBlendState(blendMode, reversedDepth = false) {
 }
 
 /** Why a part's blending stays on WebGL2, or nothing. */
-export function webGpuTranslucentRefusals(part) {
-  const material = part?.material;
-  if (!material || typeof material !== 'object') return [];
-  const reasons = [];
-  if (material.depthTest === false && isWebGpuGlass(material)) reasons.push('depthTest false with transmission requires WebGL2 (#4363)');
-  return reasons;
+export function webGpuTranslucentRefusals() {
+  return [];
 }
 
-/**
- * Why a scene's blending stays on WebGL2, or nothing. WebGL2 draws an additive part that lies behind glass into the picture
- * the glass reads (`drawAdditiveBehindShells`), and the WebGPU glass pass does not.
- */
-export function webGpuTranslucentSceneRefusals(parts) {
-  const additive = parts.some(part => part?.material?.alphaMode === 'add');
-  if (!additive || !parts.some(part => isWebGpuGlass(part?.material))) return [];
-  return ['additive parts beside transmissive glass require WebGL2 (#4363)'];
+/** Additive parts behind glass now draw inside the opaque pass before glass reads the scene (#4363). */
+export function webGpuTranslucentSceneRefusals() {
+  return [];
 }
 
 /** The translucent batches of a frame, split into the phases they draw in, empty phases left out. */
@@ -80,7 +70,7 @@ export function translucentPhases(batches) {
  * Records the translucent batches of `backend.blendBatches` into the lit pass. `state` carries the bound pipeline key and
  * frame bind group in, and the draw and triangle counts out.
  */
-export function recordTranslucentDraws(backend, pass, state, blendRunTotal) {
+export function recordTranslucentDraws(backend, pass, state, blendRunTotal, skipBatches = null) {
   for (const phase of translucentPhases(backend.blendBatches)) {
     if (phase.sorted) {
       const prepared = phase.blendMode === 'blend' && blendRunTotal !== undefined;
@@ -89,12 +79,13 @@ export function recordTranslucentDraws(backend, pass, state, blendRunTotal) {
       continue;
     }
     for (const batch of phase.batches) {
+      if (skipBatches?.has(batch)) continue;
       drawTranslucentRange(backend, pass, state, batch, { instances: batch.water?.identity ?? batch.identityInstanceBindGroup, count: batch.instanceCount, first: 0 });
     }
   }
 }
 
-function drawTranslucentRange(backend, pass, state, batch, { instances, count, first }) {
+export function drawTranslucentRange(backend, pass, state, batch, { instances, count, first }) {
   const resolved = backend.ensureLitPipeline(batch, batch.blendMode);
   if (resolved.key !== state.pipelineKey) {
     pass.setPipeline(resolved.pipeline);

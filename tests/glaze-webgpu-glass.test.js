@@ -52,26 +52,33 @@ test('the public WebGPU renderer accepts glass boundaries in either depth mode',
   }
 });
 
-test('glass the thin glass pass does not draw keeps the scene on WebGL2 with its reason', () => {
-  const cases = [
-    [{ thickness: 0.2 }, /thick body/],
-    [{ roughness: 0.3 }, /rough transmission/],
-    [{ alphaMode: 'blend', opacity: 0.5 }, /alphaMode mask or blend/],
-    [{ map: { image: { width: 4, height: 4 } } }, /texture maps/],
-    [{ environmentProbe: {} }, /reflection probe/],
-    [{ mediumContinues: true }, /mediumContinues/],
-    [{ dispersion: 0.3 }, /dispersion/],
-    [{ throughGlass: true }, /throughGlass/],
+test('full glass, liquid and foam combinations draw on WebGPU while layered depth-mode limits stay on WebGL2', () => {
+  const probe = { kind: 'environment-map', width: 4, height: 2, channels: 4, data: new Float32Array(32) };
+  const supportedCases = [
+    { thickness: 0.2 },
+    { roughness: 0.3 },
+    { alphaMode: 'blend', opacity: 0.5 },
+    { alphaMode: 'mask', opacity: 0.6 },
+    { map: { image: { width: 4, height: 4 } } },
+    { metallicRoughnessMap: { image: { width: 4, height: 4 }, colorSpace: 'linear' } },
+    { environmentProbe: probe },
+    { mediumContinues: true },
+    { dispersion: 0.3 },
+    { throughGlass: true },
+    { transmissionMap: {} },
   ];
-  for (const [fields, reason] of cases) {
+  for (const fields of supportedCases) {
     const verdict = supportsWebGpuGlazeScene([glassPart({ ...clearGlass, ...fields })], { hdr: true });
-    assert.equal(verdict.supported, false, JSON.stringify(fields));
-    assert.ok(verdict.reasons.some(text => reason.test(text) && /\(#43\d\d\)$/.test(text)), verdict.reasons.join('; '));
+    assert.equal(verdict.supported, true, `${JSON.stringify(fields)}: ${verdict.reasons.join('; ')}`);
   }
-  assert.equal(supportsWebGpuGlazeScene([glassPart({ ...clearGlass, transmissionMap: {} })], { hdr: true }).supported, true);
-  assert.match(webGpuGlassRefusals(glassPart(clearGlass, { skin: {} }))[0], /skinned or morphed/);
-  assert.match(webGpuGlassRefusals(glassPart(clearGlass, { clipPlanes: [[0, 1, 0, 0]] }))[0], /clip planes/);
-  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, clipPlanes: [[0, 1, 0, 0]] }).reason, /transmission with clip planes/);
+  assert.equal(supportsWebGpuGlazeScene([glassPart(clearGlass, { skin: {} })], { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart(clearGlass, { morph: {} })], { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart(clearGlass, { clipPlanes: [[0, 1, 0, 0]] })], { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: true, clipPlanes: [[0, 1, 0, 0]] }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart({ color: [0.3, 0.7, 0.8], tag: 'liquid' })], { hdr: true, environment: { liquid: { thickness: 0.8 } } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart({ color: [0.95, 0.97, 1], tag: 'foam' })], { hdr: true }).supported, true);
+  assert.match(webGpuGlassRefusals(glassPart({ ...clearGlass, alphaMode: 'blend', opacity: 0.5 }), true)[0], /depth modes/);
+  assert.match(webGpuGlassRefusals(glassPart({ ...clearGlass, heightMap: {} }), true)[0], /texture maps/);
 });
 
 test('only a scene with glass loads the glass pass, and a renderer without it refuses glass', async () => {
@@ -83,15 +90,16 @@ test('only a scene with glass loads the glass pass, and a renderer without it re
   assert.throws(() => requireWebGpuGlassModule([glassPart()], null), /need the glass module/);
 });
 
-test('glass needs hdr and multisampling, and other materials accept a custom ior but no thickness', () => {
-  assert.match(supportsWebGpuGlazeScene([glassPart()]).reason, /hdr: true/);
-  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, denseSamples: 1 }).reason, /denseSamples: 1/);
-  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, shading: 'light' }).reason, /#4363/);
-  assert.match(supportsWebGpuGlazeScene([glassPart()], { hdr: true, samples: 1 }).reason, /samples: 1/);
+test('glass works without hdr, at samples 1, denseSamples 1 or light shading, and thickness without transmission stays ignored', () => {
+  assert.equal(supportsWebGpuGlazeScene([glassPart()]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: false }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: true, denseSamples: 1 }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: true, shading: 'light' }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: true, samples: 1 }).supported, true);
   assert.deepEqual(webGpuGlassOptionRefusals([glassPart({ color: [1, 1, 1] })], {}), []);
   const plain = { color: [0.8, 0.2, 0.2], roughness: 0.4 };
   assert.equal(supportsWebGpuGlazeScene([glassPart({ ...plain, ior: 1.3 })]).supported, true);
-  assert.match(supportsWebGpuGlazeScene([glassPart({ ...plain, thickness: 0.1 })]).reason, /thickness without transmission/);
+  assert.equal(supportsWebGpuGlazeScene([glassPart({ ...plain, thickness: 0.1 })]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([glassPart({ ...plain, ior: 1.5, transmission: 0 })]).supported, true);
 });
 
@@ -111,12 +119,14 @@ test('glass batches split by their glass values and the shadow passes what one f
   assert.equal(instance[23], 0);
 });
 
-test('glass and blend batches cast a tinted shadow and only glass batches go to the glass pass', () => {
+test('glass and blend batches cast a tinted shadow and glass, liquid and foam batches go to the liquid pass', () => {
   const flags = (alphaMode, material, castShadow = true) => webGpuBatchShadowFlags({ castShadow, alphaMode, parts: [{ material }] });
-  assert.deepEqual(flags('opaque', {}), { castShadow: true, castsTintedShadow: false, glass: false });
-  assert.deepEqual(flags('blend', { opacity: 0.5 }), { castShadow: false, castsTintedShadow: true, glass: false });
-  assert.deepEqual(flags('opaque', { transmission: 1 }), { castShadow: false, castsTintedShadow: true, glass: true });
-  assert.deepEqual(flags('opaque', { transmission: 1 }, false), { castShadow: false, castsTintedShadow: false, glass: true });
+  assert.deepEqual(flags('opaque', {}), { castShadow: true, castsTintedShadow: false, glass: false, liquid: false, foam: false, inLiquidPass: false });
+  assert.deepEqual(flags('blend', { opacity: 0.5 }), { castShadow: false, castsTintedShadow: true, glass: false, liquid: false, foam: false, inLiquidPass: false });
+  assert.deepEqual(flags('opaque', { transmission: 1 }), { castShadow: false, castsTintedShadow: true, glass: true, liquid: false, foam: false, inLiquidPass: true });
+  assert.deepEqual(flags('opaque', { transmission: 1 }, false), { castShadow: false, castsTintedShadow: false, glass: true, liquid: false, foam: false, inLiquidPass: true });
+  assert.deepEqual(flags('opaque', { tag: 'liquid' }), { castShadow: true, castsTintedShadow: false, glass: false, liquid: true, foam: false, inLiquidPass: true });
+  assert.deepEqual(flags('opaque', { tag: 'foam' }), { castShadow: true, castsTintedShadow: false, glass: false, liquid: false, foam: true, inLiquidPass: true });
 });
 
 test('the glass uniforms and draw order follow WebGL2 drawGlassBatchFront', () => {

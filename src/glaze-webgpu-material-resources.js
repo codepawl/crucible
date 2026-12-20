@@ -104,7 +104,8 @@ function createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, { hei
 
 /** What the renderer needs of one material: its bind group (the shared default when it has no maps) and which optional shader parts the group carries. */
 export function materialBinding(renderer, material, uploadMap, uniformUsage) {
-  const layeredGlass = renderer.frameFlush?.mode && material.transmission > 0;
+  const usesGlassMaps = Boolean(renderer.layouts?.glassMaterialBindGroupLayout)
+    && (material?.transmission > 0 || material?.tag === 'liquid' || material?.tag === 'foam');
   const hasAuxMap = Boolean(material?.aovMap || material?.transmissionMap);
   if (material?.layers) {
     const splatBinding = renderer.splatModule.createWebGpuSplatBinding(renderer, material, uploadMap);
@@ -127,7 +128,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const layerEntries = layerMapEntries(material);
   const needsBaseMapStream = hasMaterialMaps(material) || layerEntries.length > 0 || layerFlags.anisotropy || layerFlags.emissionMask;
   if (!hasMaterialMaps(material) && layerEntries.length === 0) {
-    const glassBindGroup = layeredGlass
+    const glassBindGroup = usesGlassMaps
       ? renderer.defaultGlassMaps ??= glassMaps(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)
       : null;
     const auxSource = hasAuxMap
@@ -183,7 +184,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     bindGroup,
     litMaterialBindGroup,
     litMaterialLayout,
-    glassBindGroup: layeredGlass ? glassMaps(renderer, uploads, parametersBuffer) : null,
+    glassBindGroup: usesGlassMaps ? glassMaps(renderer, uploads, parametersBuffer) : null,
     auxSource: hasAuxMap ? { uploads, parametersBuffer, heightUpload, detailUpload, lightUpload } : null,
     hasMaterialMaps: true,
     hasColorMap: Boolean(uploads[0]),

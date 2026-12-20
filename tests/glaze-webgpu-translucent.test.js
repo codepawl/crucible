@@ -150,14 +150,15 @@ test('additive parts cast no shadow unless they ask for one, as on WebGL2', () =
   assert.equal(castsShadowByDefault(part({ alphaMode: 'blend' })), true);
 });
 
-test('additive, overlay and biased materials draw on WebGPU, and the cases it cannot match stay on WebGL2', () => {
+test('additive, overlay, biased and glass-adjacent materials draw on WebGPU', () => {
   const supported = parts => supportsWebGpuGlazeScene(parts, { hdr: true });
   assert.equal(supported([part({ alphaMode: 'add', opacity: 0.4 })]).supported, true);
   assert.equal(supported([part({ alphaMode: 'blend', depthTest: false, opacityBias: 0.1 })]).supported, true);
   assert.equal(supported([part({ alphaMode: 'mask', opacityBias: -0.2 })]).supported, true);
   assert.deepEqual(supported([part({ alphaMode: 'blend', depthTest: 'no' })]).reasons, ['depthTest must be true or false (#4363)']);
-  assert.deepEqual(supported([part({ alphaMode: 'add' }), part({ transmission: 1, roughness: 0.05 })]).reasons, ['additive parts beside transmissive glass require WebGL2 (#4363)']);
-  assert.ok(supported([part({ transmission: 1, roughness: 0.05, depthTest: false })]).reasons.includes('depthTest false with transmission requires WebGL2 (#4363)'));
+  assert.equal(supported([part({ alphaMode: 'add' }), part({ transmission: 1, roughness: 0.05 })]).supported, true, 'additive parts beside glass draw on WebGPU (#4363)');
+  assert.equal(supported([part({ alphaMode: 'add', throughGlass: true }), part({ transmission: 1, roughness: 0.05 })]).supported, true, 'throughGlass additive parts draw on WebGPU (#4363)');
+  assert.equal(supported([part({ transmission: 1, roughness: 0.05, depthTest: false })]).supported, true, 'glass ignores depthTest: false just like WebGL2 (#4363)');
   assert.equal(supported([part({ tag: 'water', alphaMode: 'add' })]).supported, true, 'additive water draws on WebGPU (#4364)');
   assert.equal(supported([part({ alphaMode: 'add', boxMapScale: 1 })]).supported, true, 'additive box mapping draws on WebGPU');
 });

@@ -44,7 +44,7 @@ function loadDepthReadbackModule() {
 }
 
 function frameKindFor(renderer, batch, mirror) {
-  if (batch.glass) return { puddles: false, puddleMask: false, waterReflect: false, kind: 'base' };
+  if (batch.glass || batch.inLiquidPass) return { puddles: false, puddleMask: false, waterReflect: false, kind: 'base' };
   const waterVariant = batch.water?.variant ?? 0;
   const wet = renderer.lighting.wetness > 0;
   const puddles = wet && Boolean(renderer.activePuddles) && waterVariant !== 2;
@@ -345,11 +345,11 @@ export const postTargetMethods = {
   },
 
   drawsInOpaqueLoop(batch) {
-    return !batch.shadowOnly && !batch.glass && batch.blendMode === 'opaque';
+    return !batch.shadowOnly && !(batch.inLiquidPass ?? batch.glass) && batch.blendMode === 'opaque';
   },
 
   takesObjectIds(batch) {
-    return !batch.shadowOnly && !batch.glass && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
+    return !batch.shadowOnly && !(batch.inLiquidPass ?? batch.glass) && batch.alphaMode !== 'add' && batch.parts.some(partTakesObjectId);
   },
 
   validatePass(frame) {

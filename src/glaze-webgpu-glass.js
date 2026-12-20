@@ -1,18 +1,24 @@
-// The standard pass draws thin, smooth glass. The two depth modes also march through
-// closed shells and sample rough glass from the resolved colour pyramid (#4378).
-// This module holds only the checks and the batch key: the pass itself is src/glaze-webgpu-glass-pass.js, which the
-// renderer loads only for a scene with glass.
+// Glass, liquid and foam checks and batch keys for WebGPU (#4363). The pass itself is src/glaze-webgpu-glass-pass.js,
+// which the renderer loads only for a scene with transmissive, liquid or foam parts.
 
-import { MINIMUM_BLUR_LEVEL, transmissionBlurLevel } from './transmission-blur.js';
-
-/** The largest canvas side the roughness check assumes, so a check made before the canvas exists holds at any size. */
-const LARGEST_CANVAS_SIDE = 8192;
-
-const MATERIAL_MAP_FIELDS = Object.freeze(['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap']);
-
-/** Whether a material transmits light, which sends its part through the glass pass instead of the lit pass. */
+/** Whether a material transmits light, which sends its part through the glass/liquid pass instead of the lit pass. */
 export function isWebGpuGlass(material) {
   return material?.transmission > 0;
+}
+
+/** Whether a material is tagged as a liquid body drawn by the glass/liquid pass. */
+export function isWebGpuLiquid(material) {
+  return material?.tag === 'liquid';
+}
+
+/** Whether a material is tagged as liquid foam drawn at the end of the glass/liquid pass. */
+export function isWebGpuFoam(material) {
+  return material?.tag === 'foam';
+}
+
+/** Whether a part is routed to WebGPU's glass/liquid/foam pass (matching WebGL2's renderPass === 'liquid'). */
+export function isWebGpuLiquidPass(material) {
+  return isWebGpuGlass(material) || isWebGpuLiquid(material) || isWebGpuFoam(material);
 }
 
 /**
@@ -27,73 +33,58 @@ export function glassShadowTransmission(material) {
   return material.transmission * (1 - reflectance);
 }
 
-function roughGlass(material) {
-  const roughness = material.roughness ?? 0.5;
-  const indexOfRefraction = material.ior ?? 1.5;
-  return transmissionBlurLevel(roughness, indexOfRefraction, LARGEST_CANVAS_SIDE, LARGEST_CANVAS_SIDE) >= MINIMUM_BLUR_LEVEL;
-}
-
-function checkGlassClipping(reasons, planes, layered) {
-  if (!layered && planes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
-}
-
-function glassMaterialRefusals(part, material, layered) {
-  const reasons = [];
-  if (!layered && material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
-  if (!layered && roughGlass(material)) reasons.push('rough transmission (roughness above about 0.14 at ior 1.5) requires WebGL2 (#4363)');
-  if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend requires WebGL2 (#4363)');
-  if ((!layered && MATERIAL_MAP_FIELDS.some(field => material[field])) || (layered && (material.heightMap || material.detailNormalMap))) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
-  if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
-  if (!layered && (part.skin || part.morph)) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
-  checkGlassClipping(reasons, part.clipPlanes, layered);
-  return reasons;
-}
-
 /**
  * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list.
+ * Standard WebGPU now draws full glass, liquid and foam parity; layered depth modes still stay on WebGL2 for height/detail
+ * maps or blended glass coverage.
  */
 export function webGpuGlassRefusals(part, layered = false) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
-  if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material, layered);
-  if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
-  return [];
-}
-
-/** Glass is drawn from the resolved HDR scene of a multisampled pass, so it needs hdr: true and the default 4 samples. */
-export function webGpuGlassOptionRefusals(parts, options = {}, layered = false) {
-  if (!parts.some(part => isWebGpuGlass(part?.material))) return [];
+  if (!layered || !isWebGpuGlass(material)) return [];
   const reasons = [];
-  if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
-  if (options.samples === 1 || options.denseSamples === 1 || options.shading === 'light') reasons.push('transmission with samples: 1, denseSamples: 1 or light shading requires WebGL2 (#4363)');
-  checkGlassClipping(reasons, options.clipPlanes, layered);
+  if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend in depth modes requires WebGL2 (#4363)');
+  if (material.heightMap || material.detailNormalMap) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   return reasons;
 }
 
-/** The glass pass module for a scene with glass, or null, so a scene without glass never downloads it. */
-export function loadWebGpuGlassModule(parts) {
-  return parts.some(part => isWebGpuGlass(part?.material)) ? import('./glaze-webgpu-glass-pass.js') : null;
+/** Standard glass, liquid and foam draw across hdr/non-hdr, samples 1/4, shading full/light and clipPlanes. */
+export function webGpuGlassOptionRefusals() {
+  return [];
 }
 
-/** The glass pass module the renderer was given, checked against its parts: null for a scene without glass. */
+/** The glass/liquid pass module for a scene with glass, liquid or foam, or null so other scenes never download it. */
+export function loadWebGpuGlassModule(parts) {
+  return parts.some(part => isWebGpuLiquidPass(part?.material)) ? import('./glaze-webgpu-glass-pass.js') : null;
+}
+
+/** The glass/liquid pass module the renderer was given, checked against its parts: null for scenes without them. */
 export function requireWebGpuGlassModule(parts, glassModule) {
-  const hasGlass = parts.some(part => isWebGpuGlass(part?.material));
-  if (hasGlass && !glassModule) {
-    throw new TypeError('WebGPUGlazeRenderer: parts with transmission need the glass module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+  const hasLiquidPass = parts.some(part => isWebGpuLiquidPass(part?.material));
+  if (hasLiquidPass && !glassModule) {
+    throw new TypeError('WebGPUGlazeRenderer: parts with transmission, liquid or foam need the glass module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
   }
-  return hasGlass ? glassModule : null;
+  return hasLiquidPass ? glassModule : null;
 }
 
 /** How a batch casts its shadow and which pass draws it: glass and blend parts cast a tinted shadow, the rest a depth shadow. */
 export function webGpuBatchShadowFlags({ castShadow, alphaMode, parts }) {
-  const glass = isWebGpuGlass(parts[0].material);
+  const material = parts[0].material;
+  const glass = isWebGpuGlass(material);
+  const liquid = isWebGpuLiquid(material);
+  const foam = isWebGpuFoam(material);
+  const inLiquidPass = glass || liquid || foam;
   const tinted = alphaMode === 'blend' || glass;
-  return { castShadow: castShadow && !tinted, castsTintedShadow: castShadow && tinted, glass };
+  return { castShadow: castShadow && !tinted, castsTintedShadow: castShadow && tinted, glass, liquid, foam, inLiquidPass };
 }
 
-/** The per-batch glass values, which parts may share only when they agree, as WebGL2 batches its layer state. */
+/** The per-batch glass/liquid/foam values, which parts may share only when they agree, as WebGL2 batches its liquid pass. */
 export function webGpuGlassBatchKey(material) {
-  if (!isWebGpuGlass(material)) return '';
+  if (!isWebGpuLiquidPass(material)) return '';
+  if (isWebGpuLiquid(material)) return 'liquid';
+  if (isWebGpuFoam(material)) return 'foam';
   const attenuationColor = material.attenuationColor ?? [1, 1, 1];
-  return `glass:${material.transmission}:${material.ior ?? 1.5}:${material.thickness ?? 0}:${material.attenuationDistance ?? Infinity}:${attenuationColor.join(',')}`;
+  const alphaMode = material.alphaMode ?? 'opaque';
+  const opacity = alphaMode === 'mask' || alphaMode === 'blend' ? (material.opacity ?? 1) + (material.opacityBias ?? 0) : 1;
+  return `glass:${material.transmission}:${material.ior ?? 1.5}:${material.thickness ?? 0}:${material.attenuationDistance ?? Infinity}:${attenuationColor.join(',')}:${material.mediumContinues === true ? 1 : 0}:${opacity}`;
 }
