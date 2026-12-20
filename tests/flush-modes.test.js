@@ -385,11 +385,14 @@ test('a mode follows a scene and is explicit about backend support', () => {
     const parts = carryFrameFlush(scene.parts, [...scene.parts]);
     assert.equal(supportsWebGpuGlazeScene(parts).supported, true);
     const actor = { ...parts[0], skin: {} };
-    assert.match(supportsWebGpuGlazeScene(carryFrameFlush(parts, [actor])).reason, /WebGL2.*4378/);
+    assert.match(supportsWebGpuGlazeScene(carryFrameFlush(parts, [actor])).reason, /deformed depth modes require WebGL2 \(#4363\)/);
     const options = { resolveCoplanar: coplanarMode(mode), hdr: true };
     const light = { ...parts[0], material: { alphaMode: 'add' } };
     const glass = { ...parts[0], material: { transmission: 1, thickness: 0.25, roughness: 0.45 } };
     assert.equal(supportsWebGpuGlazeScene([light, glass], options).supported, true);
+    const fromEnvironment = { hdr: true, environment: { resolveCoplanar: mode } };
+    assert.equal(supportsWebGpuGlazeScene([light, glass], fromEnvironment).supported, true);
+    assert.equal(supportsWebGpuGlazeScene([light, glass], { ...fromEnvironment, resolveCoplanar: false }).supported, false);
     assert.equal(supportsWebGpuGlazeScene([light, glass], { hdr: true }).supported, false);
     const sheets = Array.from({ length: 257 }, (_, i) => tile('sheet' + i, 0, 0.1));
     const renderer = {

@@ -468,19 +468,33 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
 }
 
+function requestedDepthMode(parts, options) {
+  const registered = frameFlushes.get(parts)?.mode;
+  if (registered || options?.resolveCoplanar !== undefined) return registered ?? options.resolveCoplanar?.mode;
+  const mode = options?.environment?.resolveCoplanar;
+  return mode === 'accurate' || mode === 'realtime' ? mode : undefined;
+}
+
+export async function withDepthMode(parts, options) {
+  const mode = requestedDepthMode(parts, options);
+  if (!mode || frameFlushes.get(parts)?.mode || options.resolveCoplanar !== undefined) return options;
+  const { coplanarMode } = await import('./flush-mode.js');
+  return { ...options, resolveCoplanar: coplanarMode(mode) };
+}
+
 // The synchronous WebGPU frame records all passes up front. A triangle can contribute at
 // most one fragment per sample. Larger accurate scenes use WebGL2's coverage readback.
 export function webGpuDepthRefusal(parts, mode) {
   if (!mode) return null;
   let triangles = 0;
   for (const part of parts) {
-    if ((part?.skin && !part.skin.jointMatrices) || (part?.morph && !part.morph.weights) || (part?.crowd && !sampledCrowd(part)) || part?.assembly) return 'deformed depth modes require WebGL2 (#4378)';
+    if ((part?.skin && !part.skin.jointMatrices) || (part?.morph && !part.morph.weights) || (part?.crowd && !sampledCrowd(part)) || part?.assembly) return 'deformed depth modes require WebGL2 (#4363)';
     const material = part?.material;
     if (material?.transmission > 0 || material?.alphaMode === 'blend' || material?.alphaMode === 'add') {
       triangles += (part.geometry?.indices?.length ?? 0) / 3;
     }
   }
-  if (mode === 'accurate' && triangles > 262144) return 'accurate depth above 262144 translucent triangles requires WebGL2 (#4378)';
+  if (mode === 'accurate' && triangles > 262144) return 'accurate depth above 262144 translucent triangles requires WebGL2 (#4361)';
   return null;
 }
 
@@ -496,10 +510,9 @@ function verdict(reasons) {
 export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (!Array.isArray(parts)) return verdict(['parts must be an array']);
   const reasons = [];
-  const mode = frameFlushes.get(parts)?.mode ?? options?.resolveCoplanar?.mode;
+  const mode = requestedDepthMode(parts, options);
   const depthReason = webGpuDepthRefusal(parts, mode);
   if (depthReason) reasons.push(depthReason);
-  if (!mode && ['accurate', 'realtime'].includes(options?.environment?.resolveCoplanar)) reasons.push('unregistered depth modes require WebGL2 (#4378)');
   if (options?.transparent && !options.hdr) reasons.push('transparent canvas grading requires hdr: true on WebGPU (#4361)');
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);

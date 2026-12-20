@@ -33,6 +33,10 @@ function roughGlass(material) {
   return transmissionBlurLevel(roughness, indexOfRefraction, LARGEST_CANVAS_SIDE, LARGEST_CANVAS_SIDE) >= MINIMUM_BLUR_LEVEL;
 }
 
+function checkGlassClipping(reasons, planes, layered) {
+  if (!layered && planes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+}
+
 function glassMaterialRefusals(part, material, layered) {
   const reasons = [];
   if (!layered && material.thickness > 0) reasons.push('transmission through a thick body (thickness above 0) requires WebGL2 (#4363)');
@@ -41,7 +45,7 @@ function glassMaterialRefusals(part, material, layered) {
   if ((!layered && MATERIAL_MAP_FIELDS.some(field => material[field])) || (layered && (material.heightMap || material.detailNormalMap))) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
   if (material.environmentProbe) reasons.push('transmission with a reflection probe requires WebGL2 (#4363)');
   if (!layered && (part.skin || part.morph)) reasons.push('skinned or morphed transmission requires WebGL2 (#4363)');
-  if (!layered && part.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  checkGlassClipping(reasons, part.clipPlanes, layered);
   return reasons;
 }
 
@@ -62,7 +66,7 @@ export function webGpuGlassOptionRefusals(parts, options = {}, layered = false) 
   const reasons = [];
   if (!options.hdr) reasons.push('transmission needs hdr: true on WebGPU, so this scene uses WebGL2 (#4363)');
   if (options.samples === 1 || options.denseSamples === 1) reasons.push('transmission with samples: 1 or denseSamples: 1 requires WebGL2 (#4363)');
-  if (!layered && options.clipPlanes?.length > 0) reasons.push('transmission with clip planes requires WebGL2 (#4363)');
+  checkGlassClipping(reasons, options.clipPlanes, layered);
   return reasons;
 }
 

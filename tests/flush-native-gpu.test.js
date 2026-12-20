@@ -32,6 +32,7 @@ async function exerciseLayers(extended) {
       const { CrucibleRenderer } = await import('/src/renderer.js');
       const { coplanarMode } = await import('/src/coplanar-overlap.js');
       const { WebGPUGlazeRenderer } = await import('/src/glaze-backend-webgpu.js');
+      const { createGlazeRenderer } = await import('/src/glaze-webgpu-renderer.js');
       await import('/src/liquid-shader.js');
       const identity = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
       const red = [1, 0, 0];
@@ -55,7 +56,7 @@ async function exerciseLayers(extended) {
       const results = [];
       const frame = { eye: [0, 0, 3], target: [0, 0, 0], time: 0, fov: 45 };
       let fullFrame;
-      async function draw(native, mode, parts, samples = 4, smallBudget = false) {
+      async function draw(native, mode, parts, samples = 4, smallBudget = false, fromEnvironment = false) {
         const canvas = document.createElement('canvas');
         canvas.width = 160;
         canvas.height = 128;
@@ -63,7 +64,15 @@ async function exerciseLayers(extended) {
         document.body.append(canvas);
         const options = { resolveCoplanar: coplanarMode(mode), ground: false, pixelRatio: 1, hdr: true, depth: true, samples };
         if (smallBudget === true) options.memoryBudgetMiB = 2;
-        const renderer = native ? await WebGPUGlazeRenderer.create(canvas, parts, options) : new CrucibleRenderer(canvas, parts, options);
+        let renderer;
+        if (fromEnvironment) {
+          delete options.resolveCoplanar;
+          renderer = await createGlazeRenderer(canvas, parts, {
+            ...options, depth: !native, backend: native ? 'webgpu' : 'webgl2', environment: { resolveCoplanar: mode },
+          });
+        } else {
+          renderer = native ? await WebGPUGlazeRenderer.create(canvas, parts, options) : new CrucibleRenderer(canvas, parts, options);
+        }
         try {
           if (smallBudget === 'strip') {
             renderer.memoryBudgetFollowsScene = false;
@@ -348,7 +357,7 @@ async function exerciseLayers(extended) {
           secondUvPane.material = { ...pane.material, map: { image: split, uvChannel: 1 } };
           secondUvPane.geometry.uvs = new Float32Array([0.25, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25, 0.5]);
           secondUvPane.geometry.lightUvs = new Float32Array([0.75, 0.5, 0.75, 0.5, 0.75, 0.5, 0.75, 0.5]);
-          const secondUv = await draw(native, mode, [wall, secondUvPane]);
+          const secondUv = await draw(native, mode, [wall, secondUvPane], 4, false, true);
           if (secondUv[0][1] <= secondUv[0][0] + 30) throw Error('Glass must sample UV1 on ' + mode + ': ' + JSON.stringify(secondUv));
           // The right ray exits the pane beyond the viewport. Even the nearest
           // edge of the backdrop lies outside the camera frustum (x > 5.18).

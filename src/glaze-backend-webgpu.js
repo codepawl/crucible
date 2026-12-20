@@ -1,7 +1,7 @@
 import { depthLayerOf, flushOrderOf, frameFlushes } from './depth-layer.js';
 import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 import { WebGpuDepthLayers } from './glaze-webgpu-depth-layers.js';
-import { webGpuDepthRefusal } from './glaze-webgpu-support.js';
+import { webGpuDepthRefusal, withDepthMode } from './glaze-webgpu-support.js';
 import { rankedLevel, updateWaterRanks } from './glaze-webgpu-flush.js';
 import { writeLightProfiles } from './glaze-webgpu-light-profiles.js';
 import { usesGroundDetail } from './glaze-webgpu-ground-detail.js';
@@ -213,6 +213,7 @@ export class WebGPUGlazeRenderer {
   }
 
   static async create(canvas, parts, options = {}) {
+    options = await withDepthMode(parts, options);
     // A scene without cascades never downloads the slice code and its WGSL.
     const cascadeModule = requireCascades(options.shadowCascades ?? null) ? await import('./glaze-webgpu-cascades.js') : null;
     // Likewise a scene without a reflection probe never downloads the prefilter code for one, nor one without water the water look.
