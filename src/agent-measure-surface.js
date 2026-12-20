@@ -175,7 +175,7 @@ export function areaAnswer({ geometry, worldMatrix }, query, planRoomAreas) {
 }
 
 // A mesh is closed when every edge, matched by position so split vertices of a hard edge still meet, is used once each way.
-function openEdgeCount(geometry) {
+export function openEdgeCount(geometry) {
   const weldedId = new Map();
   const welded = Array.from({ length: geometry.positions.length / 3 }, (_, vertex) => {
     const key = `${geometry.positions[vertex * 3]},${geometry.positions[vertex * 3 + 1]},${geometry.positions[vertex * 3 + 2]}`;

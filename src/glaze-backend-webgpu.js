@@ -450,6 +450,7 @@ export class WebGPUGlazeRenderer {
       depthFormat: this.depthFormat,
       samples: this.samples,
       hdr: this.hdr,
+      transparent: this.transparent,
       viewTransform: this.viewTransform,
       depthBias: DEFAULT_SHADOW_DEPTH_BIAS,
       depthBiasSlopeScale: DEFAULT_SHADOW_SLOPE_BIAS,
@@ -1267,7 +1268,7 @@ export class WebGPUGlazeRenderer {
       },
       timestampWrites: this.gpuTimer?.timestampWrites(!redrawShadows && cascadeLayers.length === 0, !this.hdr && !glassPass && !layers),
     });
-    const showEnvironmentBackground = Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
+    const showEnvironmentBackground = !this.transparent && Boolean(environment.map?.showBackground) && !this.activeEnvironment?.isFallback;
     if (!flatBackdrop && showEnvironmentBackground) {
       opaquePass.setPipeline(this.pipelines.envBackgroundPipeline);
       opaquePass.setBindGroup(0, this.envBackgroundBindGroup);

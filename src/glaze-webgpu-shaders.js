@@ -1046,8 +1046,43 @@ ${COMPOSITE_WGSL[compositeMode]}  return outputColor;
 }`;
 }
 
+// Grading works on straight colour. Like WebGL2, use the centre texel on a transparent canvas
+// so edge filtering never mixes neighbouring colours with a different coverage.
+const STRAIGHT_COLOR = `  let center = textureSampleLevel(frameTexture, frameSampler, uv, 0.0);
+  let coverage = center.a;
+  var color = center.rgb / max(coverage, 0.00001);
+`;
+
+const FILTERED_COLOR = `  let texel = vec2<f32>(1.0) / max(post.resolution.xy, vec2<f32>(1.0));
+  let center = sampleFrame(uv);
+  let northwest = sampleFrame(uv + vec2<f32>(-1.0, -1.0) * texel);
+  let northeast = sampleFrame(uv + vec2<f32>(1.0, -1.0) * texel);
+  let southwest = sampleFrame(uv + vec2<f32>(-1.0, 1.0) * texel);
+  let southeast = sampleFrame(uv + vec2<f32>(1.0, 1.0) * texel);
+  let centerLuma = luminance(center);
+  let northwestLuma = luminance(northwest);
+  let northeastLuma = luminance(northeast);
+  let southwestLuma = luminance(southwest);
+  let southeastLuma = luminance(southeast);
+  let minimumLuma = min(centerLuma, min(min(northwestLuma, northeastLuma), min(southwestLuma, southeastLuma)));
+  let maximumLuma = max(centerLuma, max(max(northwestLuma, northeastLuma), max(southwestLuma, southeastLuma)));
+  var direction = vec2<f32>(
+    -((northwestLuma + northeastLuma) - (southwestLuma + southeastLuma)),
+    (northwestLuma + southwestLuma) - (northeastLuma + southeastLuma),
+  );
+  let reduction = max((northwestLuma + northeastLuma + southwestLuma + southeastLuma) * 0.03125, 0.0078125);
+  direction = clamp(direction / (min(abs(direction.x), abs(direction.y)) + reduction), vec2<f32>(-6.0), vec2<f32>(6.0)) * texel;
+  let first = 0.5 * (sampleFrame(uv + direction * (-1.0 / 6.0)) + sampleFrame(uv + direction * (1.0 / 6.0)));
+  let second = first * 0.5 + 0.25 * (sampleFrame(uv - direction * 0.5) + sampleFrame(uv + direction * 0.5));
+  let secondLuma = luminance(second);
+  var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
+  if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
+    color = center;
+  }
+`;
+
 /** WGSL fullscreen HDR resolve + FXAA + view transform post shader matching `src/post.js`. */
-export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
+export function createWebGpuPostShader({ viewTransform = 'aces', transparent = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
@@ -1083,33 +1118,7 @@ fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   let uv = input.textureCoordinate;
-  let texel = vec2<f32>(1.0) / max(post.resolution.xy, vec2<f32>(1.0));
-  let center = sampleFrame(uv);
-  let northwest = sampleFrame(uv + vec2<f32>(-1.0, -1.0) * texel);
-  let northeast = sampleFrame(uv + vec2<f32>(1.0, -1.0) * texel);
-  let southwest = sampleFrame(uv + vec2<f32>(-1.0, 1.0) * texel);
-  let southeast = sampleFrame(uv + vec2<f32>(1.0, 1.0) * texel);
-  let centerLuma = luminance(center);
-  let northwestLuma = luminance(northwest);
-  let northeastLuma = luminance(northeast);
-  let southwestLuma = luminance(southwest);
-  let southeastLuma = luminance(southeast);
-  let minimumLuma = min(centerLuma, min(min(northwestLuma, northeastLuma), min(southwestLuma, southeastLuma)));
-  let maximumLuma = max(centerLuma, max(max(northwestLuma, northeastLuma), max(southwestLuma, southeastLuma)));
-  var direction = vec2<f32>(
-    -((northwestLuma + northeastLuma) - (southwestLuma + southeastLuma)),
-    (northwestLuma + southwestLuma) - (northeastLuma + southeastLuma),
-  );
-  let reduction = max((northwestLuma + northeastLuma + southwestLuma + southeastLuma) * 0.03125, 0.0078125);
-  direction = clamp(direction / (min(abs(direction.x), abs(direction.y)) + reduction), vec2<f32>(-6.0), vec2<f32>(6.0)) * texel;
-  let first = 0.5 * (sampleFrame(uv + direction * (-1.0 / 6.0)) + sampleFrame(uv + direction * (1.0 / 6.0)));
-  let second = first * 0.5 + 0.25 * (sampleFrame(uv - direction * 0.5) + sampleFrame(uv + direction * 0.5));
-  let secondLuma = luminance(second);
-  var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
-  if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
-    color = center;
-  }
-  if (post.occlusion.x > 0.0) {
+${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
     var visibility = 0.0;
     for (var row = -1; row <= 1; row++) {
       for (var column = -1; column <= 1; column++) {
@@ -1169,6 +1178,6 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   if (post.finish.w > 0.5) {
     color = color + outputDither(glPixel, post.finish.z);
   }
-  return vec4<f32>(color, 1.0);
+  return vec4<f32>(${transparent ? 'color * coverage, coverage' : 'color, 1.0'});
 }`;
 }

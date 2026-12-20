@@ -2,7 +2,8 @@
 // reports for framing checks sits where the mesh was bound; a callout that aims at it needs where it is now.
 
 import { selectMorphSlots, MAX_MORPH_TARGETS } from './morph.js';
-import { posedVertexPositions } from './skinning.js';
+import { skinnedWorldPositions } from './skinning-pose.js';
+import { vec3 } from 'gl-matrix';
 
 function morphedPositions(part) {
   const { positions, morphTargets } = part.geometry;
@@ -20,11 +21,18 @@ function morphedPositions(part) {
 }
 
 export function worldPositionsOf(part, dualSkin) {
-  const geometry = part.geometry;
-  const mesh = part.morph && geometry.morphTargets ? { ...geometry, positions: morphedPositions(part) } : geometry;
-  if (!dualSkin) return posedVertexPositions({ ...part, geometry: mesh });
-  const { positions } = dualSkin({ ...mesh, normals: undefined }, part.skin.jointMatrices);
-  return posedVertexPositions({ geometry: { positions }, matrix: part.matrix });
+  const { geometry, matrix, skin } = part;
+  let positions = part.morph && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
+  if (skin?.jointMatrices && geometry.skinIndices && geometry.skinWeights) {
+    if (!dualSkin) return skinnedWorldPositions({ ...geometry, positions }, matrix, skin.jointMatrices);
+    positions = dualSkin({ ...geometry, positions, normals: undefined }, skin.jointMatrices).positions;
+  }
+  const world = Float32Array.from(positions);
+  for (let offset = 0; offset < world.length; offset += 3) {
+    const point = world.subarray(offset, offset + 3);
+    vec3.transformMat4(point, point, matrix);
+  }
+  return world;
 }
 
 /** The axis-aligned world bounds { min, max } of a drawn part with its current skin palette and morph weights applied. */

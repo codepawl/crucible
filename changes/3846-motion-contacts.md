@@ -1,0 +1,1 @@
+- `scene_inspect` checks contacts across frames and returns a review camera for each failing pair (#3846).

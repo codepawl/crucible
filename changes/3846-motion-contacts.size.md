@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: Load the contact checks with the measurement module so an agent can find a crossing between preview shots without rendering every frame.

@@ -567,6 +567,23 @@ function motionBlurScene({ depthOfField = false } = {}) {
 
 /** Scenes that need renderer options or part fields a recipe cannot hold: name, recipe, and the `patch` the page applies on both backends. */
 const PATCHED_SCENES = Object.freeze([
+  {
+    name: 'transparent-grade',
+    recipe: gradedScene,
+    patch: () => ({
+      rendererOptions: { transparent: true, world: false, ground: false },
+      frame: { fade: 0.32, monochrome: 0.5 },
+      partFields: [{ names: ['drum', 'brass-ring'], materialFields: { alphaMode: 'blend', opacity: 0.45 } }],
+    }),
+  },
+  {
+    name: 'transparent-hdri',
+    recipe: () => clearCoatScene({ hdri: 'studio-softbox' }),
+    patch: () => ({
+      rendererOptions: { transparent: true, ground: false },
+      partFields: [{ names: ['drum'], fields: { holdout: true } }, { names: ['plinth'], fields: { shadowCatcher: true } }],
+    }),
+  },
   { name: 'frame-flat-background', recipe: plainPbrScene, patch: () => ({ frame: { flatBackground: [0.04, 0.16, 0.32] } }) },
   { name: 'frame-dip-black', recipe: gradedScene, patch: () => ({ frame: { fade: 1 } }) },
   { name: 'frame-fade-monochrome', recipe: gradedScene, patch: () => ({ frame: { fade: 0.42, monochrome: 0.85 } }) },

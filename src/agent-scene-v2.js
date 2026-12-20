@@ -423,7 +423,8 @@ export function v2GeometryEstimate(definition, scope, helpers) {
 }
 
 export function v2GeometrySignature(definition, definitions, heightSources, helpers) {
-  if (PASSTHROUGH_SET.has(definition.type)) {
+  // Placement expands a decoded GLB after validation. Its internal asset record is never an authored geo descriptor.
+  if (definition.type === 'asset' || PASSTHROUGH_SET.has(definition.type)) {
     return helpers.geometrySignature(definition, definitions, heightSources);
   }
   return geoSignature(definition, { allowId: true });

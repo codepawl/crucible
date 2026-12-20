@@ -70,7 +70,7 @@ The WebGPU Glaze renderer draws plain PBR scenes and the features below. Every d
 | Where | Sent to WebGL2 | Port |
 | --- | --- | --- |
 | Material maps | layered pattern maps (`layerMaps`), `aovMap`, `transmissionMap`, UV channel 1, KTX2 images, `LINEAR_MIPMAP_NEAREST` with linear magnification and anisotropy above 1 | #4360 |
-| Post and targets | `linearOutput`, options `depth`, `transparent`, `look` | #4361 |
+| Post and targets | `linearOutput`, options `depth`, `transparent` without HDR, `look` | #4361 |
 | Object motion blur | `effects.motionBlur.objects`, `frame.objectMotion` | #4364 |
 | Shadows and clipping | point, spot and area lights with `castShadow`, point lights with `ies` | #4362 |
 | World materials | tags other than `surface`, `gltf`, `floor`, `unlit`, `water`, transmission other than thin smooth glass (thickness, roughness above about 0.14, `mediumContinues`, `dispersion`, `throughGlass`, clip planes, texture maps or a reflection probe on glass, glass without `hdr: true` or with `samples: 1`), snippets, volume fog, crowds, puddles, rain, moss, wear, wind | #4363 |
@@ -101,7 +101,9 @@ To port a field, teach the WebGPU renderer to draw it, then move it to the drawn
 
 ## Shadow parts on WebGPU
 
-`holdout`, `shadowCatcher`, `shadowOnly` and `shadowLods` draw like WebGL2 (#4362). A holdout ends its colour pass with zero colour and zero alpha. A shadow catcher ends it with black whose alpha is one minus the sun visibility, and casts no shadow unless `castShadow: true`. Both batch apart and get their own lit pipeline, so they cost no extra work for parts that use neither. A shadow-only part stays in every shadow pass and the receiver fit, and is left out of the colour, depth and object id passes. `shadowLods` pick one level per instance for each shadow map from the size of a shadow texel, with the same frustum test as WebGL2, and every sun map or cascade layer writes its own range of one index buffer. These four fields cannot change in `updateParts`; build a new renderer instead. A holdout or a catcher shows its alpha only on a transparent canvas, and the `transparent` option still goes to WebGL2 (#4361), so until then both draw as black on an opaque canvas.
+`holdout`, `shadowCatcher`, `shadowOnly` and `shadowLods` draw like WebGL2 (#4362). A holdout ends its colour pass with zero colour and zero alpha. A shadow catcher ends it with black whose alpha is one minus the sun visibility, and casts no shadow unless `castShadow: true`. Both batch apart and get their own lit pipeline, so they cost no extra work for parts that use neither. A shadow-only part stays in every shadow pass and the receiver fit, and is left out of the colour, depth and object id passes. `shadowLods` pick one level per instance for each shadow map from the size of a shadow texel, with the same frustum test as WebGL2, and every sun map or cascade layer writes its own range of one index buffer. These four fields cannot change in `updateParts`; build a new renderer instead. A holdout or a catcher shows its alpha only on a transparent canvas.
+
+For a transparent canvas, pass `{ transparent: true, hdr: true, world: false, ground: false }` to `createGlazeRenderer`. WebGPU grades the colour before multiplying by coverage, so translucent edges retain their alpha over a page background. An environment map still lights the scene but does not fill the background. A world sky still draws when `world` is on. Render jobs keep their existing WebGL2 path for transparent exports.
 
 ## Depth of field on both renderers
 

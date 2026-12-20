@@ -934,6 +934,43 @@ Limits:
 - A new scene made with `scene_create` from a recipe without the lock is a new scene; the lock belongs to the scene a person locked.
 - Imported asset scenes cannot hold a lock: their recipe takes only transforms on the root and its overrides, so there is no `properties.locked` to set there.
 
+## Check contact during motion
+
+Use `scene_inspect` to find the first frame where two nodes lose contact or cross.
+The check leaves the current pose and revision alone.
+
+```json
+{
+  "measure": {
+    "kind": "contacts", "fps": 24, "startFrame": 0, "endFrame": 23,
+    "pairs": [
+      { "from": "sheet", "to": "base", "relation": "clear", "tolerance": 0.0001 },
+      { "from": "stand", "to": "floor", "relation": "touch" },
+      { "from": "rope", "fromPoint": [0, 0.5, 0], "to": "pin", "relation": "attached" }
+    ]
+  }
+}
+```
+
+1. Choose up to eight pairs and up to 240 consecutive frames at 1 to 120 fps.
+   Frames start at zero and include both ends. The scene clock samples each frame at `frame / fps`.
+2. Use `clear` to detect crossings, `touch` to find gaps and `attached` to compare two anchors.
+   A joint that allows overlap needs only `touch`. To forbid overlap too, add a second pair with `clear`.
+   The local anchors `fromPoint` and `toPoint` follow their parent transforms and default to the node origins.
+3. Read `measure.complete` before accepting a result. Each pair lists `checked` and the first skipped frame and reason under `unchecked` when applicable.
+4. Read `firstFrame` for the first violation and `worstFrame` for the largest deviation.
+   The default tolerance is 0.0001 m. A null `firstFrame` means no violation among the frames checked.
+5. Pass the failing pair's `review` as a shot in `scene_review` to see the worst frame.
+
+The check measures world triangles after skinning and shape keys.
+For `touch`, `maxDeviation` is the largest minimum surface gap in metres. For `attached`, it is the largest anchor distance.
+For `clear`, it estimates penetration from crossing spans and interior samples on closed meshes.
+It can miss subframe crossings and shallow overlaps between samples. It does not compute a minimum separation vector.
+
+The check skips hidden nodes and surfaces it cannot reconstruct, including shader deformation, live geometry and multiple material slots.
+Anchors measure rigid local points. They do not follow individual vertices.
+A call allows one million vertices and triangles combined and two million geometry tests. Split the interval if the report runs out of budget.
+
 ## Budgets and inspection
 
 The optional second constructor argument overrides the following positive integer limits.
