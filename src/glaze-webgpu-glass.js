@@ -54,7 +54,7 @@ export function webGpuGlassRefusals(part) {
   const material = part?.material;
   if (!material || typeof material !== 'object') return [];
   if (isWebGpuGlass(material)) return glassMaterialRefusals(part, material);
-  if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4359)'];
+  if (material.ior !== undefined && material.ior !== 1.5) return ['ior other than 1.5 without transmission requires WebGL2 (#4363)'];
   if (material.thickness > 0) return ['thickness without transmission requires WebGL2 (#4363)'];
   return [];
 }
