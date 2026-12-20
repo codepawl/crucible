@@ -124,7 +124,7 @@ test('acquireWebGpuDevice requests supported optional WebGPU features when prese
     async requestAdapter() {
       return {
         info: { vendor: 'nvidia', architecture: 'ampere' },
-        features: new Set(['rg11b10ufloat-renderable', 'timestamp-query', 'shader-f16']),
+        features: new Set([...OPTIONAL_WEBGPU_FEATURES, 'shader-f16']),
         limits: fakeDevice.device.limits,
         async requestDevice(descriptor) {
           requestedConfigs.push(descriptor);
@@ -136,6 +136,9 @@ test('acquireWebGpuDevice requests supported optional WebGPU features when prese
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu } });
   await acquireWebGpuDevice();
   assert.deepEqual(requestedConfigs[0].requiredFeatures, OPTIONAL_WEBGPU_FEATURES);
+  assert.ok(OPTIONAL_WEBGPU_FEATURES.includes('texture-compression-bc'));
+  assert.ok(OPTIONAL_WEBGPU_FEATURES.includes('texture-compression-etc2'));
+  assert.ok(OPTIONAL_WEBGPU_FEATURES.includes('texture-compression-astc'));
 });
 
 test('concurrent callers share one adapter and device acquisition and expose sharedWebGpuDevice', async (testContext) => {
