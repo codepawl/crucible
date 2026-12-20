@@ -50,6 +50,18 @@ test('semantic auto-seam unwraps Crucible quad and polygon shapes with 0 flips a
   }
 });
 
+test('semantic unwrap limits area distortion on a curved surface without adding cuts (#4569)', async () => {
+  registerSemanticUvWasm(await readFile(WASM_PATH));
+  const result = unwrapUv(meshFromGeometry(torus(0.3, 24, 12)), { method: 'semantic' });
+
+  // The previous kernel used eight islands and 74 cuts at 13.9% mean area distortion.
+  assert.ok(result.areaDistortion < 0.11, `area distortion: ${result.areaDistortion}`);
+  assert.ok(result.islands <= 8, `islands: ${result.islands}`);
+  assert.ok(result.cutEdges <= 74, `cuts: ${result.cutEdges}`);
+  assert.equal(result.flipped, 0);
+  assertInsideSquare(result.mesh);
+});
+
 test('semantic splits keep both sides connected on a quad sheet with varying diagonals', async () => {
   const { runWasmUnwrap } = registerSemanticUvWasm(await readFile(WASM_PATH));
   const side = 16;
