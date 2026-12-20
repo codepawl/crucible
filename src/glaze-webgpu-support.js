@@ -483,7 +483,8 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   if (groundReason) reasons.push(`${groundReason} (#4363)`);
   const heightReason = heightParallaxRefusal(part?.material, maxAnisotropy);
   if (heightReason) reasons.push(heightReason);
-  const detailReason = detailNormalRefusal(part?.material, maxAnisotropy);
+  const secondUv = canReadSecondUv(part);
+  const detailReason = detailNormalRefusal(part?.material, maxAnisotropy, secondUv);
   if (detailReason) reasons.push(detailReason);
   const lightMapReason = lightMapRefusal(part, maxAnisotropy);
   if (lightMapReason) reasons.push(lightMapReason);
@@ -493,7 +494,7 @@ function checkPart(part, reasons, mode, maxAnisotropy) {
   checkFields(part, mode && part?.crowd && sampledCrowd(part) ? SAMPLED_PART_RULES : WEBGPU_PART_RULES, 'this part', reasons, 'part field');
   // The layer pipeline implements additive light, including explicit through-glass lights.
   const rules = mode && part?.material?.alphaMode === 'add' ? LAYERED_LIGHT_RULES : WEBGPU_MATERIAL_RULES;
-  checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
+  checkFields(part?.material, rules, 'this material', reasons, 'material field', maxAnisotropy, secondUv);
 }
 
 function requestedDepthMode(parts, options) {
