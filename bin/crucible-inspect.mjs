@@ -1,5 +1,5 @@
 // `crucible inspect`: tells you whether a mesh file is sound, with the numbers behind the answer (docs/cli-agent.md).
-// Pure Node: it reads the file with the library's mesh readers and runs the same mesh check Studio and the agent tools use.
+// Pure Node: it reads the file with the library's mesh readers and runs the same mesh check the agent tools use.
 import { existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
