@@ -160,7 +160,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
     pass.setBindGroup(2, batch.materialBindGroup);
     if (batch.deformed) pass.setBindGroup(3, batch.deform.bindGroup);
     pass.setVertexBuffer(0, batch.positionBuffer);
-    pass.setVertexBuffer(1, batch.uvBuffer);
+    pass.setVertexBuffer(1, batch.secondBaseUv ? batch.lightUvBuffer : batch.uvBuffer);
     pass.setIndexBuffer(batch.indexBuffer, 'uint32');
     pass.drawIndexed(batch.indexCount, batch.instanceCount, 0, 0, 0);
   }

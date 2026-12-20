@@ -708,6 +708,7 @@ export class WebGPUGlazeRenderer {
         probeData: group.probeData,
         hasBaseMap,
         hasColorMap,
+        secondBaseUv: group.material?.map?.uvChannel === 1,
         hasHeight,
         waterKey: group.waterKey,
         water: group.waterVariant > 0 ? this.waterModule.createBatchWater(this, group.waterVariant, { instanceBuffer, identityIndicesBuffer, visibleIndicesBuffer, clipBuffer }) : null,

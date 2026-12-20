@@ -10,7 +10,7 @@ export function drawIndexedGeometry(pass, geometry, instanceCount, firstInstance
     if (withUv) pass.setVertexBuffer(2, geometry.uvBuffer);
     if (withUv && geometry.lightUvBuffer) pass.setVertexBuffer(LIGHT_UV_LOCATION, geometry.lightUvBuffer);
   } else if (withUv) {
-    pass.setVertexBuffer(1, geometry.uvBuffer);
+    pass.setVertexBuffer(1, geometry.secondBaseUv ? geometry.lightUvBuffer : geometry.uvBuffer);
   }
   if (withSkyVisibility) pass.setVertexBuffer(withUv ? 3 : 2, geometry.skyVisibilityBuffer);
   if (withTangent || withColor || groundVisibility) {

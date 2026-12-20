@@ -27,7 +27,7 @@ function refuse(reason, neutral = isOff) {
 // A texture map is drawn when its descriptor holds only what the WebGPU upload reproduces (#4360); the reason names the first thing it cannot.
 const TEXTURE_MAP = Object.freeze({
   reason: 'this texture map requires WebGL2 (#4360)',
-  neutral: (value, maxAnisotropy) => materialMapRefusal(value, maxAnisotropy) === null,
+  neutral: (value, maxAnisotropy, secondUv) => materialMapRefusal(value, maxAnisotropy, secondUv) === null,
   describe: materialMapRefusal,
 });
 
@@ -383,20 +383,32 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   puddles: refuse('puddles (standing water that mirrors the scene) require WebGL2 (#4363)', isEmpty),
 });
 
-function checkFields(subject, rules, kind, reasons, label, maxAnisotropy) {
+function checkFields(subject, rules, kind, reasons, label, maxAnisotropy, secondUv) {
   if (!subject || typeof subject !== 'object') return;
   for (const [name, value] of Object.entries(subject)) {
     const rule = rules[name];
     if (rule === undefined) {
       if (!isEmpty(value)) reasons.push(`${label} "${name}" is not on the WebGPU allowlist, so ${kind} needs WebGL2 until it is classified (#4350)`);
-    } else if (rule.reason && !rule.neutral(value, maxAnisotropy)) {
-      reasons.push(rule.describe?.(value, maxAnisotropy) ?? rule.reason);
+    } else if (rule.reason && !rule.neutral(value, maxAnisotropy, secondUv)) {
+      reasons.push(rule.describe?.(value, maxAnisotropy, secondUv) ?? rule.reason);
     }
   }
 }
 
 function checkEnvironment(environment, reasons) {
   checkFields(environment, WEBGPU_ENVIRONMENT_RULES, 'this environment', reasons, 'environment key');
+}
+
+function hasSecondUv(geometry) {
+  return Boolean(geometry?.lightUvs?.length) && geometry.lightUvs.length === geometry.positions?.length / 3 * 2;
+}
+
+// Water uses the same vertex slot for sky visibility. Parallax shifts UV0 only.
+function canReadSecondUv(part) {
+  const material = part?.material;
+  if (material?.tag === 'water' || material?.heightMap || material?.boxMapScale) return false;
+  if (part?.shadowLods && material?.map?.uvChannel === 1) return false;
+  return hasSecondUv(part?.geometry) && !part.lods?.some(level => !hasSecondUv(level?.geometry));
 }
 
 function checkPart(part, reasons, maxAnisotropy) {
@@ -413,7 +425,7 @@ function checkPart(part, reasons, maxAnisotropy) {
   if (vertexColorReason) reasons.push(vertexColorReason);
   reasons.push(...webGpuGlassRefusals(part), ...webGpuTranslucentRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');
-  checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field', maxAnisotropy);
+  checkFields(part?.material, WEBGPU_MATERIAL_RULES, 'this material', reasons, 'material field', maxAnisotropy, canReadSecondUv(part));
 }
 
 function verdict(reasons) {

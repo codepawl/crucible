@@ -100,3 +100,22 @@ test('the mask cut and the blend alpha of a textured shader read the box-project
   assert.match(shader, /let rawAlpha = opacity \* textureAlpha/);
   assert.match(shader, /if \(rawAlpha < alphaCutoff\)/);
 });
+
+test('each glTF map chooses its own UV set without changing the material buffer layout', () => {
+  const uv1 = { uvChannel: 1 };
+  const mixed = packMaterialMapParameters({ map: uv1, normalMap: {}, metallicRoughnessMap: uv1, emissiveMap: uv1 });
+  assert.deepEqual([...mixed.slice(3, 8)], [1, 1, 2, 0, 2]);
+  const other = packMaterialMapParameters({ normalMap: uv1, occlusionMap: uv1 }, mixed);
+  assert.deepEqual([...other.slice(3, 8)], [0, 2, 0, 2, 0]);
+  const dual = createWebGpuOpaqueShader({ lightMap: true });
+  assert.ok(dual.includes('textureSample(baseMap, baseSampler, select(input.textureUv, input.lightUv, mapParameters.scales.w > 0.5))'));
+  for (const [name, flag] of [['normal', 'x'], ['metallicRoughness', 'y'], ['occlusion', 'z'], ['emissive', 'w']]) {
+    const read = 'textureSample(' + name + 'Map, ' + name + 'Sampler, select(input.textureUv, input.lightUv, mapParameters.flags.' + flag + ' > 1.5))';
+    assert.ok(dual.includes(read), read);
+  }
+  for (const derivative of ['dpdx', 'dpdy']) {
+    const gradient = derivative + '(select(input.textureUv, input.lightUv, mapParameters.flags.x > 1.5))';
+    assert.ok(dual.includes(gradient));
+    assert.ok(createWebGpuOpaqueShader({ lightMap: true, detail: true }).includes(gradient));
+  }
+});
