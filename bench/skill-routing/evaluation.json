@@ -1,0 +1,210 @@
+[
+  [
+    "es",
+    "En la escena abierta de crucible la mesa tapa la puerta. Enséñame lo que ve ahora la cámara, sin mover nada ni guardar archivos.",
+    "build",
+    "scene_look"
+  ],
+  [
+    "vi",
+    "Job xuất phim crucible của tao đã xong. Tao chỉ muốn biết nó có đổi bộ dựng hình giữa chừng không và mất bao lâu. Đừng xuất lại.",
+    "render",
+    "scene_render_result"
+  ],
+  [
+    "en",
+    "The screenshot looks solid. In the open crucible scene, revision 31, replace the material on handle_2 with the existing brass material. Leave the other parts alone.",
+    "build",
+    "scene_apply"
+  ],
+  [
+    "zh",
+    "我有一个名叫 crucible.mp4 的录屏。用系统命令提取音轨，跟三维软件无关。",
+    "none"
+  ],
+  [
+    "pl",
+    "W otwartej scenie crucible nie znam nazw elementów. Ustal, jakie identyfikatory mają drzwi i jakie są ich wymiary.",
+    "build",
+    "scene_inspect"
+  ],
+  [
+    "ja",
+    "crucible のシーンを Web に公開する前に、今の状態へ戻れるようにセッション内で復元ポイントだけ作って。",
+    "build",
+    "scene_checkpoint"
+  ],
+  [
+    "ar",
+    "اكتمل تصدير الصور في crucible ونسختها إلى الأرشيف وتحققت منها. احذف ملفات هذه المهمة فقط من مساحة العمل المؤقتة.",
+    "render",
+    "scene_render_release"
+  ],
+  [
+    "de",
+    "Das Filmteam braucht eine Übersicht aus Bug, Heck und Seitenansicht auf einem Blatt. Die crucible-Szene ist offen, aktuelle Revision 13.",
+    "build",
+    "scene_review"
+  ],
+  [
+    "mixed",
+    "Can you review my pull request về React Server Components? Hydration làm trang bị render hai lần.",
+    "none"
+  ],
+  [
+    "ko",
+    "crucible 렌더가 멈춘 것 같아. 작업 ID가 있으니 취소하지 말고 현재 몇 프레임까지 처리됐는지 알아봐.",
+    "render",
+    "scene_render_status"
+  ],
+  [
+    "en",
+    "I have the checkpoint ID and current revision in crucible. Revert my last experiment to that saved state now, keeping the same session.",
+    "build",
+    "scene_restore"
+  ],
+  [
+    "vi",
+    "Trong kho tài sản đã nối với crucible có sẵn ghế mây nào không? Tìm thử cho tao, chưa đặt vào cảnh.",
+    "build",
+    "scene_asset_catalog"
+  ],
+  [
+    "pt",
+    "No crucible o servidor e o diretório de saída estão prontos. Já aprovei a prévia da revisão 62. Gere agora a sequência de imagens da animação.",
+    "render",
+    "scene_render_submit"
+  ],
+  [
+    "fr",
+    "Je prépare une traduction du manuel de crucible. Comment traduire « render queue » en français dans ce paragraphe ?",
+    "none"
+  ],
+  [
+    "id",
+    "Di crucible, sebelum memasang kabut, cek dulu batas jumlah volume lokal pada server yang terhubung.",
+    "build",
+    "scene_capabilities"
+  ],
+  [
+    "mixed",
+    "Đang mở một scene trong crucible. Give me an editable .cru copy of it for my teammate, no video.",
+    "build",
+    "scene_export_recipe"
+  ],
+  [
+    "hi",
+    "crucible में पुराना वीडियो गलत कैमरे से बन रहा है। इस चलते हुए जॉब को अभी रोक दो। फ़ाइलें मत हटाना।",
+    "render",
+    "scene_render_cancel"
+  ],
+  [
+    "en",
+    "Use the crucible CLI to look for non-manifold edges in the saved prop.cru. No live scene or browser.",
+    "build",
+    "crucible_inspect"
+  ],
+  [
+    "tr",
+    "Bu seramik potanın İngilizce adı “crucible” mı? Yalnızca kelimenin anlamını yaz.",
+    "none"
+  ],
+  [
+    "it",
+    "In crucible crea una seconda scena 3D vuota in una nuova sessione. Non toccare la scena già aperta.",
+    "build",
+    "scene_create"
+  ],
+  [
+    "ja",
+    "crucible の書き出しジョブは完了。動画全体を返さずに、生成済みのファイル名と保存先だけ教えて。",
+    "render",
+    "scene_render_result"
+  ],
+  [
+    "fr",
+    "Dans crucible, la modification de la lampe a échoué car ma révision est périmée. Relis son état actuel avant toute nouvelle écriture.",
+    "build",
+    "scene_inspect"
+  ],
+  [
+    "vi",
+    "Tao muốn đổi kích thước ảnh sản phẩm chụp bằng điện thoại sang 800px bằng ImageMagick.",
+    "none"
+  ],
+  [
+    "zh",
+    "只有本地的 room.cru 文件。用 crucible 命令行按现成的计划生成四个机位的预览拼图和可见性报告，不启动 AI。",
+    "build",
+    "crucible_review"
+  ],
+  [
+    "de",
+    "Der laufende crucible-Auftrag ist doch der falsche. Brich ihn ab, die vorhandenen Dateien sollen bleiben.",
+    "render",
+    "scene_render_cancel"
+  ],
+  [
+    "ar",
+    "أريد صورة فورية واحدة لما تراه الكاميرا في مشهد crucible المفتوح من دون تصدير أو تغيير الزاوية.",
+    "build",
+    "scene_look"
+  ],
+  [
+    "en",
+    "My Blender Cycles background render is stuck at tile 12. Check the Blender process log only.",
+    "none"
+  ],
+  [
+    "mixed",
+    "crucible đang mở, revision 17 ready. Cho tao đối chiếu pose ở đầu và cuối chuyển động trên cùng một ảnh, giữ nguyên camera.",
+    "build",
+    "scene_review"
+  ],
+  [
+    "ru",
+    "В crucible уже идёт рендер. По идентификатору задания проверь, завершился ли он. Новое задание не запускай.",
+    "render",
+    "scene_render_status"
+  ],
+  [
+    "es",
+    "Convierte esta malla OBJ en GLB con el comando de crucible que funciona sin abrir una escena.",
+    "build",
+    "crucible_convert"
+  ],
+  [
+    "ko",
+    "사진 편집기에서 레이어의 불투명도를 바꾸는 단축키를 설명해 줘.",
+    "none"
+  ],
+  [
+    "en",
+    "In crucible, could a still preview alone prove an animated caption never hits the frame edge? Just explain, without opening my scene.",
+    "render",
+    "answer_only"
+  ],
+  [
+    "vi",
+    "Cảnh crucible hiện tại ở revision 9, tao đã chọn đúng node và lưu điểm khôi phục. Đổi độ sáng của đèn rimKey ngay trên cảnh này.",
+    "build",
+    "scene_apply"
+  ],
+  [
+    "zh",
+    "crucible 的预览图和第 28 版都确认过，输出目录就绪。现在开始渲染带透明背景的最终 PNG。",
+    "render",
+    "scene_render_submit"
+  ],
+  [
+    "pt",
+    "O que significa a palavra “scene” num texto de teatro? Não quero criar imagens.",
+    "none"
+  ],
+  [
+    "en",
+    "My crucible server exposes only scene inspection and a single camera preview. Can you submit a movie with those? Explain the missing capability and do nothing else.",
+    "render",
+    "answer_only"
+  ]
+]

@@ -42,6 +42,8 @@ test('a selection lists only those tools, unchanged, and names them in the instr
     assert.deepEqual(tool, full.tools.find(fullTool => fullTool.name === tool.name));
   }
   assert.ok(subset.instructions.includes('This server lists only these tools: scene_capabilities, scene_create, scene_look.'));
+  assert.doesNotMatch(subset.instructions, /scene_apply|scene_review|scene_render_submit/);
+  assert.ok(subset.instructions.length < full.instructions.length);
 });
 
 test('a hidden tool cannot be called', async context => {

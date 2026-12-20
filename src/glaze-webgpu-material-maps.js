@@ -132,7 +132,7 @@ function packDetailParameters(material, target) {
   if (!material?.detailNormalMap) return;
   const [scaleX, scaleY] = pairOf(material.detailNormalScale, 1);
   const [uvScaleX, uvScaleY] = pairOf(material.detailUvScale, 1);
-  target.set([scaleX, scaleY, uvScaleX, uvScaleY, 1, material.detailRoughnessStrength ?? 0], DETAIL_PARAMETER_OFFSET);
+  target.set([scaleX, scaleY, uvScaleX, uvScaleY, 1 + (material.detailNormalMap.uvChannel ?? 0), material.detailRoughnessStrength ?? 0], DETAIL_PARAMETER_OFFSET);
 }
 
 function descriptorSize(descriptor) {

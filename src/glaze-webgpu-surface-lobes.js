@@ -47,9 +47,11 @@ fn clearCoatLayer(
 `;
 
 /** The statement the lit shader runs after its lights and before the emission: the coat over everything gathered so far. */
-export const CLEAR_COAT_CALL_WGSL = `  if (instance.coatLobe.x > 0.0) {
-    let coatTerm = clearCoatLayer(radiance, normal, viewDirection, visibility, instance.coatLobe.x, instance.coatLobe.y, directSpecularGain);
+export function clearCoatCallWgsl(wear) {
+  return `  if (instance.coatLobe.x > 0.0) {
+    let coatTerm = clearCoatLayer(radiance, normal, viewDirection, visibility, instance.coatLobe.x${wear ? ' * coatKept' : ''}, instance.coatLobe.y, directSpecularGain);
     radiance = coatTerm.radiance;
     blendSpecular += coatTerm.specular;
   }
 `;
+}

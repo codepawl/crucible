@@ -15,6 +15,7 @@ import { environmentPatchWithSetup, fitAgentShadow, resolveAgentShadow } from '.
 import { agentLitEnvironment } from '../src/agent-lit-environment.js';
 import { encodedColour } from '../src/film-timeline.js';
 import { displayExactClear } from '../src/clear-colour.js';
+import { carryFrameFlush } from '../src/depth-layer.js';
 import { clayPartsFor } from '../src/clay-look.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
@@ -591,7 +592,15 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
     rebuildRenderer(record);
     record.renderer.resize();
   } else {
-    record.renderer.updateParts(renderParts);
+    try {
+      record.renderer.updateParts(renderParts);
+    } catch (error) {
+      // A material-only edit can change WebGL texture bindings without a topology change.
+      if (error.code !== 'RENDERER_REBUILD_REQUIRED') throw error;
+      rebuildRenderer(record);
+      record.rendererTextured = sceneIsTextured(record.scene);
+      record.renderer.resize();
+    }
   }
   // Cloth and a sea driven by an ocean time track rewrite their geometry in place, so a seek only uploads the new values.
   for (const part of record.scene.parts) {
@@ -633,7 +642,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
   const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
   // passTime only sets the clock of user passes, which a WebGPU scene never has, so it does not hold the frame back.
-  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }) : null;
+  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }, record.renderer) : null;
   if (frameRefusal) {
     pinWebGl2(record, frameRefusal);
     return prepareDraw(record, time, camera, frameOptions);
@@ -1024,15 +1033,20 @@ function coplanarCarryFor(scene) {
   return { held: coplanarHeldByScene.get(scene), key: () => (scene.motionTime == null ? undefined : scene.revision) };
 }
 
+// Probed reflections can round to different blue levels in packed HDR. Keep both backends at half precision.
+function previewColorOptions(parts) {
+  const hasBlendedWater = parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
+  return { compactColor: !hasBlendedWater && !parts.some(part => part.material.environmentProbe) };
+}
+
 // The options both renderers take for a scene. The WebGL2 renderer adds a readable depth target for its depth effects and passes.
 function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime' }) {
   const placement = automaticGroundPlacement(scene);
   const renderParts = drawnSceneParts(scene);
-  const hasBlendedWater = renderParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
   return {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
-    compactColor: !hasBlendedWater,
+    ...previewColorOptions(renderParts),
     world: scene.environment.world,
     environment: agentLitEnvironment(renderParts, scene.environment, Boolean(placement)),
     shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
@@ -1054,7 +1068,6 @@ function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = f
 function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
-  // Pattern textures bake into texture maps that the WebGPU support check reads one by one.
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
   if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
@@ -1074,7 +1087,7 @@ function previewRendererChoice(scene, options, pin = null) {
   if (options.renderer !== 'auto') return { renderer: 'webgl2' };
   if (pin && pin.revision === scene.revision) return { renderer: 'webgl2', reason: pin.reason };
   const reason = webGl2OnlyPreviewFeature(scene, options)
-    ?? webGpuSceneRefusal([...drawnSceneParts(scene), ...placedGroundParts(scene)], sceneRendererOptions(scene, options));
+    ?? webGpuSceneRefusal(carryFrameFlush(scene.parts, [...drawnSceneParts(scene), ...placedGroundParts(scene)]), sceneRendererOptions(scene, options));
   return reason ? { renderer: 'webgl2', reason } : { renderer: 'webgpu' };
 }
 
@@ -1113,7 +1126,7 @@ function initializeWebGl2Renderer(scene, options) {
   canvasContext = 'webgl2';
   const { referenceParts = [] } = options;
   const renderParts = drawnSceneParts(scene);
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...renderParts, ...referenceParts], {
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, referenceParts.length ? carryFrameFlush(renderParts, [...renderParts, ...referenceParts]) : renderParts, {
     ...sceneRendererOptions(scene, options),
     depth: true,
   }))), null, coplanarCarryFor(scene));
@@ -1505,9 +1518,11 @@ function nbvNodesFor(record, inspectedNodes) {
   });
 }
 
-function collectOcclusionLabels(record, { camera, viewProjection, width, height, inspectedNodes, objectIdPixels, idToNodeId }) {
+function collectOcclusionLabels(record, { camera, viewProjection, width, height, inspectedNodes, objectIdPixels, idToNodeId, watch }) {
   const meshKeyOf = node => (record.asset ? node.id : node.geometry);
-  const labelNodes = inspectedNodes.filter(node => node.bounds && (record.asset || node.geometry !== null));
+  const watched = watch && new Set(watch);
+  const labelNodes = inspectedNodes.filter(node => node.bounds && (record.asset || node.geometry !== null)
+    && (!watched || watched.has(node.id)));
   const materialTags = new Map((record.scene.exportRecipe().materials ?? []).map(material => [material.id, material.tag]));
   const geometryIds = [...new Set(labelNodes.map(meshKeyOf))];
   const meshInfo = meshProblemsByGeometry(record.scene, geometryIds);
@@ -1522,6 +1537,7 @@ function collectOcclusionLabels(record, { camera, viewProjection, width, height,
     materialTags,
     meshInfo,
     maxLabels: BRANCH_LIMITS.maximumLabels,
+    watched,
   });
 }
 
@@ -1693,7 +1709,7 @@ window.__agentPreview = {
     context.fillRect(0, 0, width, height);
     return { width, height };
   },
-  reviewShot({ sessionId, shot, index, width, height, columns, labels: withLabels = false, overlays: overlaysInput = false, nbvEnabled = true }) {
+  reviewShot({ sessionId, shot, index, width, height, columns, watch, labels: withLabels = false, overlays: overlaysInput = false, nbvEnabled = true }) {
     const record = requireSession(sessionId);
     const activeOverlays = normalizeOverlays(overlaysInput);
     const recipe = record.scene.exportRecipe();
@@ -1789,6 +1805,7 @@ window.__agentPreview = {
           viewProjection: record.renderer.viewProjection ?? null,
           width: readWidth,
           height: readHeight,
+          watch,
           inspectedNodes,
           objectIdPixels,
           idToNodeId: idLookup,

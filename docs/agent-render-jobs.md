@@ -8,7 +8,7 @@ Release `0.6.0` includes five MCP tools for asynchronous image and video renderi
 2. Launch `npx crucible-mcp --backend cpu --jobs C:/projects/my-scene/render-jobs`.
 3. Create a scene and inspect its current revision.
 4. Submit `scene_render_submit` with the session ID, current revision and render settings.
-5. Poll `scene_render_status` until the job reaches a terminal state. The job tools take `jobId` alone; a `sessionId` is refused with that hint.
+5. Poll `scene_render_status` with `jobId` alone until the job reaches a terminal state. Omit `sessionId`. On completion the concise response names `scene_render_result` in `nextTool` if available.
 6. Read `scene_render_result` after completion to obtain output paths, and SHA-256 hashes with `response_format: "detailed"`. The answer attaches the PNG, JPEG and WebP images of a job of up to 8 files (up to 1 MiB each) as images, whatever `response_format` is, and adds a resource link to each file; a job of more than 8 files attaches none, because a harness that keeps the transcript pays for every picture on each later turn. Pass `images: false` to get the paths, sizes and metrics only, or `images` as a list of up to 8 artifact indexes (counted from 0) to attach just those frames of a large job. Video is never attached.
 7. Release unwanted outputs with `scene_render_release`.
 

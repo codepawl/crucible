@@ -29,11 +29,11 @@ export async function run(fail) {
   const fps = 30;
   const duration = 8;
   const frames = fps * duration;
-  const interval = 1000 / fps;
+  let interval = 1000 / fps;
   const media = canvas.parentElement;
   const aspect = () => media.clientWidth / Math.max(1, media.clientHeight);
   const ratio = Math.max(0.25, Math.min(4, aspect()));
-  const pixels = ultra ? 640 * 800 : 480 * 480;
+  const pixels = ultra ? 640 * 800 : query.get('quality') === 'eco' ? 320 * 320 : 480 * 480;
   canvas.width = Math.round(Math.sqrt(pixels * ratio));
   canvas.height = Math.round(Math.sqrt(pixels / ratio));
   const rockResponse = await fetch('/showcase/waterfall/stone.json');
@@ -88,6 +88,7 @@ export async function run(fail) {
     splash.reset(encoder);
     gpu.submit([encoder.finish()]);
     meshStep = -1;
+    lastStep = -1;
   }
   const mesh = createWebGpuFlipMesh(device, {
     volume,
@@ -431,6 +432,8 @@ export async function run(fail) {
   const light = mat4.lookAt([], [-1.11, 1.144, -10.686], [-0.06, 0.34, -10.465], [0, 1, 0]);
   const shadowVP = mat4.multiply([], mat4.orthoZO([], -0.63, 0.63, -0.63, 0.63, 0.05, 3), light);
   let shadowReady = false;
+  let lastStep = -1;
+  let lastFrame = -1;
   let previousFrame;
   let optics = true;
   async function drawFrame(i) {
@@ -440,14 +443,18 @@ export async function run(fail) {
     const t = i / fps;
     const { eye, vp } = camera.project(t, aspect());
     gpu.writeBuffer(uniforms, 0, new Float32Array([...vp, ...shadowVP, ...eye, t, blink(t), +optics, ...dim]));
-    await updateFalls(t);
-    cascade.seek(t);
-    if (contacts) contacts.display(t);
-    else life.seek(t);
-    tree.refit(t);
-    gpu.writeBuffer(rays, 0, tree.data, 0, tree.rows * 4096);
+    // Camera-only redraws reuse the existing world-space pose, ray tree and shadow map.
+    const changed = lastStep !== targetStep || lastFrame !== i;
+    if (changed) {
+      await updateFalls(t);
+      cascade.seek(t);
+      if (contacts) contacts.display(t);
+      else life.seek(t);
+      tree.refit(t);
+      gpu.writeBuffer(rays, 0, tree.data, 0, tree.rows * 4096);
+    }
     const encoder = device.createCommandEncoder();
-    if (contacts) {
+    if (contacts && changed) {
       const pose = encoder.beginComputePass();
       animals.update(pose);
       beads.update(pose);
@@ -471,7 +478,7 @@ export async function run(fail) {
       clearValue: [0.014, 0.021, 0.023, 1],
     });
     let pass;
-    if (!shadowReady) {
+    if (!shadowReady || (changed && !closeUp)) {
       pass = encoder.beginRenderPass({
         colorAttachments: [],
         depthStencilAttachment: z(shadow),
@@ -480,7 +487,7 @@ export async function run(fail) {
       land.draw(pass);
       if (!closeUp) animals.draw(pass);
       pass.end();
-      shadowReady = closeUp;
+      shadowReady = true;
     }
     pass = encoder.beginRenderPass({
       colorAttachments: [color(scene)],
@@ -553,8 +560,10 @@ export async function run(fail) {
     pass.end();
     if (recording && cache) cache.save(encoder, screen, i);
     gpu.submit([encoder.finish()]);
+    lastStep = targetStep;
+    lastFrame = i;
     // Allow one frame of overlap, without letting input queue behind the GPU.
-    if (closeUp) {
+    if (closeUp || !changed) {
       const submitted = gpu.onSubmittedWorkDone();
       await previousFrame;
       previousFrame = submitted;
@@ -583,8 +592,22 @@ export async function run(fail) {
   const camera = pondCamera(canvas, view.value, Math.max(-0.49, Math.min(0.58, Number(query.get('orbit')) || 0)), redraw);
   flowControl.value = String(flowRate * 1000);
   notice.textContent = hint;
-  const memory = Math.ceil(dim[0] * dim[1] * frames * 4 / 1048576);
-  replay.title = 'Store eight seconds on the GPU until you return to live. Uses about ' + memory + ' MiB.';
+  const lengthControl = element('#length');
+  const speed = element('#speed');
+  let replayFrames = frames;
+  function updateLength() {
+    replayFrames = fps * Number(lengthControl.value);
+    const memory = Math.ceil(dim[0] * dim[1] * replayFrames * 4 / 1048576);
+    replay.title = 'Replay from the start. Uses about ' + memory + ' MiB of GPU memory.';
+  }
+  function updateSpeed() {
+    interval = 1000 / (fps * Number(speed.value));
+    last = performance.now();
+    notice.textContent = 'Replay at ' + speed.selectedOptions[0].textContent + '. Move the camera to return to live.';
+  }
+  lengthControl.onchange = updateLength;
+  speed.onchange = updateSpeed;
+  updateLength();
   function setPlaying(value) {
     playing = value;
     play.textContent = value ? 'Pause' : 'Play';
@@ -593,16 +616,21 @@ export async function run(fail) {
   function lock(value) {
     play.disabled = value;
     scrub.disabled = value;
+    lengthControl.disabled = value;
   }
   function live() {
     if (!recording && !cache) return;
     const resume = recording?.resume ?? playing;
     // A cached image may be anywhere in the loop. Keep the current 3D
     // state instead of blocking input to re-simulate the preceding frames.
-    if (cache && !recording) simulationOffset = (frames - 1 - frame) / fps;
+    if (cache && !recording) simulationOffset = (replayFrames - 1 - frame) / fps;
     recording = null;
     cache?.release();
     cache = null;
+    interval = 1000 / fps;
+    scrub.max = frames - 1;
+    element('#speed-label').hidden = true;
+    element('#length-label').hidden = false;
     lock(false);
     replay.textContent = 'Prepare 30 fps replay';
     notice.textContent = hint;
@@ -692,7 +720,7 @@ export async function run(fail) {
     await pending;
     if (recording !== job) return;
     try {
-      const storage = await allocateReplay(device, format, dim, frames);
+      const storage = await allocateReplay(device, format, dim, replayFrames);
       if (recording !== job) return storage.release();
       cache = storage;
     } catch {
@@ -705,10 +733,11 @@ export async function run(fail) {
     simulationOffset = 0;
     rewind();
     field.reset();
-    for (let i = 0; i < frames; i++) {
+    scrub.max = replayFrames - 1;
+    for (let i = 0; i < replayFrames; i++) {
       await show(i);
       if (recording !== job) return;
-      notice.textContent = 'Preparing replay ' + (i + 1) + ' / ' + frames;
+      notice.textContent = 'Preparing replay ' + (i + 1) + ' / ' + replayFrames;
     }
     try {
       await gpu.onSubmittedWorkDone();
@@ -721,7 +750,9 @@ export async function run(fail) {
     recording = null;
     lock(false);
     replay.textContent = 'Return to live';
-    notice.textContent = '30 fps replay. Move the camera to return to live.';
+    element('#length-label').hidden = true;
+    element('#speed-label').hidden = false;
+    updateSpeed();
     show(0);
     setPlaying(true);
   };
@@ -741,7 +772,7 @@ export async function run(fail) {
       last = Math.max(last + interval, t - interval);
       busy = true;
       if (!cache && frame === frames - 1) simulationOffset += duration;
-      show((frame + 1) % frames).then(() => {
+      show((frame + 1) % (cache ? replayFrames : frames)).then(() => {
         busy = false;
       });
     }

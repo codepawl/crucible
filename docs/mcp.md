@@ -24,6 +24,11 @@ Tool results hold JSON text and structured metadata. The image bytes appear only
 4. `scene_look` returns the picture. `scene_restore` goes back when the experiment fails.
 5. `scene_export_recipe` keeps the recipe (save as `.cru`; `.json` remains supported), and `scene_dispose` closes the scene.
 
+To find a field, ask for `node`, `material` or `light`. Each returns the available names and its full topic.
+For one field per topic, send `{"topic":["node.translation","material.roughness","light.lightDirection"],"response_format":"concise"}` to `scene_capabilities`.
+Use `nodeFields`, `materialFields` or `environment` for the full outlines. Ask for `examples.scene_look` to see preview arguments.
+On older servers, check the topic index first.
+
 The [reference](mcp-reference.md#workflow) lists all eleven steps and what each call returns.
 
 ## Connect a client
@@ -92,7 +97,9 @@ Only the person who starts the server sets these. No tool argument can set one. 
 
 ### Look, mark and review
 
-The agent checks its own work with `scene_look`, and `scene_review` compares up to four cameras in one call ([review and branches](mcp-reference.md#review-and-branches)). `scene_look` also returns `diagnostics`, such as floating or intersecting parts and clipped exposure, so a frame can be checked without reading the picture ([look size and diagnostics](mcp-reference.md#look-size-and-diagnostics)).
+The agent checks its own work with `scene_look`, and `scene_review` compares up to four cameras in one call ([review and branches](mcp-reference.md#review-and-branches)). `scene_look` also returns `diagnostics`, such as floating or intersecting parts and clipped exposure, to help locate problems ([look size and diagnostics](mcp-reference.md#look-size-and-diagnostics)).
+
+Compare the PNG with the brief before handing it over. Trace supports and cables, look for cut edges and verify that each requested detail is visible. Use `scene_apply` with the current revision for a small fix, then inspect a fresh PNG. For a CLI still, [visual review](cli-agent.md#inspect-and-repair-a-png-before-delivery) runs this check automatically.
 
 For a change the person cannot put in words, `scene_ask_user` opens the view in their browser. They pin up to 16 points with a note, outline a region, pick a colour or save a camera, and press Send ([asking the person](mcp-reference.md#asking-the-person)). A client that supports MCP Apps shows the same view inside the chat ([inline in chat apps](mcp-reference.md#inline-in-chat-apps-mcp-apps)). A person away from the keyboard can mark a still on a phone through a [review link](mcp-reference.md#review-link).
 
@@ -127,7 +134,11 @@ The [full limits](mcp-reference.md#limits), [timeouts](mcp-reference.md#timeouts
 
 ### Tool cost
 
-Every tool schema is read on every turn. `node scripts/measure-tool-cost.mjs` reports the bytes and estimated tokens of each schema, and `bench/tool-cost-ceilings.json` holds the ceiling a pull request may not pass. The `--tools` option lists only the chosen tools, which saves that cost ([presets](mcp-reference.md#tool-presets)).
+If the host sends every schema on each turn, use a smaller [preset](mcp-reference.md#tool-presets).
+Hosts with tool search can load schemas on demand. The [command line agent](cli-agent.md) offers `--defer-tools` for this.
+Run `node scripts/measure-tool-cost.mjs` in a checkout to measure schema bytes and estimate tokens.
+The pull request limits live in `bench/tool-cost-ceilings.json`.
+Measure model input tokens separately through the provider. A serialized `tools/list` response includes protocol metadata.
 
 ### Errors
 

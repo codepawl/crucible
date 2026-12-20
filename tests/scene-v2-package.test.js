@@ -292,6 +292,27 @@ test('geo.js renames the three.js torus, cone and tapered cylinder fields agents
   assert.match(bevelledTaper.error.message, /no bevel on a tapered cylinder/);
 });
 
+test('sweep handles use finite local coordinates and contribute to the estimated bounds', () => {
+  const arch = {
+    type: 'sweep',
+    radius: 0.125,
+    points: [{ position: [0, 0, 0], handleOut: [0, 1, 0] }, { position: [1, 0, 0], handleIn: [1, 1, 0] }],
+  };
+  const normalized = normalizeGeoDescriptor(arch);
+  assert.equal(normalized.kind, 'bezier');
+  assert.deepEqual(normalized.points, arch.points);
+  assert.notEqual(normalized.points[0].handleOut, arch.points[0].handleOut);
+  assert.deepEqual(estimateGeoBounds(arch), { min: [-0.125, -0.125, -0.125], max: [1.125, 1.125, 0.125] });
+  const middle = { position: [1, 0, 0], handleIn: [1, 1, 0] };
+  const reflected = { ...arch, points: [[0, 0, 0], middle, [2, 0, 0]] };
+  assert.equal(estimateGeoBounds(reflected).min[1], -1.125);
+  assert.throws(() => normalizeGeoDescriptor({ ...arch, kind: 'poly' }), /handleOut.*bezier/);
+  for (const handleIn of [[1, 2], [0, Infinity, 0], [0, 0, 1e45], null]) {
+    const points = [arch.points[0], { ...arch.points[1], handleIn }];
+    assert.throws(() => normalizeGeoDescriptor({ ...arch, points }), /points\[1\]\.handleIn.*finite/);
+  }
+});
+
 test('geo.js normalizes meter dimensions, blocks open CSG operands & deep/oversized CSG, bakes normals, and compiles via injected builders', () => {
   const boxFromSize = normalizeGeoDescriptor({ type: 'box', size: [2, 1, 0.5], bevel: 0.05 });
   const boxFromDims = normalizeGeoDescriptor({ type: 'box', width: 2, height: 1, depth: 0.5, bevel: 0.05 });

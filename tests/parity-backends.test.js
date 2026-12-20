@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodePng } from '../scripts/agent-icon-png.mjs';
-import { parseParityArguments } from '../scripts/parity-backends.mjs';
+import { parityGpuArguments, parseParityArguments } from '../scripts/parity-backends.mjs';
 import { FLIP_LIMIT, parityPanelsPng, parityStatus, parityTable, refusalIssues } from '../scripts/parity-backends-report.mjs';
 import { parityFrames } from '../scripts/parity-backends-scenes.mjs';
+
+test('GPU parity requests Metal on macOS and Direct3D on Windows', () => {
+  assert.ok(parityGpuArguments('darwin').includes('--use-angle=metal'));
+  assert.ok(!parityGpuArguments('darwin').includes('--use-angle=d3d11'));
+  assert.ok(parityGpuArguments('win32').includes('--use-angle=d3d11'));
+});
 
 test('a scene passes at the FLIP limit and fails above it', () => {
   assert.equal(parityStatus({ supported: true, meanFlip: FLIP_LIMIT }), 'pass');
@@ -45,7 +51,11 @@ test('arguments set the size and the scenes and refuse unknown options', () => {
 });
 
 test('the scenes include the look diff frames and a plain scene with unique names', () => {
-  const names = parityFrames({ width: 960, height: 540 }).map(frame => frame.name);
+  const frames = parityFrames({ width: 960, height: 540 });
+  for (const name of ['light-shading', 'light-shading-hdri', 'light-shading-cascades']) {
+    assert.equal(frames.find(frame => frame.name === name)?.patch?.rendererOptions?.shading, 'light', name);
+  }
+  const names = frames.map(frame => frame.name);
   assert.ok(names.includes('plain-pbr'));
   assert.ok(names.includes('look-toon-lines'));
   assert.equal(new Set(names).size, names.length);

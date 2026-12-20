@@ -56,7 +56,13 @@ test('translucent batches draw in WebGL2 order: sorted blends, adds, then both a
   assert.deepEqual(translucentPhases([{ blendMode: 'add' }]).map(phase => phase.blendMode), ['add'], 'empty phases are left out');
   const renderer = readFileSync(new URL('../src/renderer.js', import.meta.url), 'utf8');
   const drawBlend = renderer.slice(renderer.indexOf('  drawBlendBatches(frame) {'));
-  const positions = ['drawBlendedBatchesInOrder(this, depthOrdered)', 'for (const batch of depthAddBatches)', 'drawBlendedBatchesInOrder(this, overlayOrdered)', 'for (const batch of overlayAddBatches)'].map(text => drawBlend.indexOf(text));
+  const additive = renderer.slice(renderer.indexOf('function drawAdditive(renderer, batches) {')).split('\n}')[0];
+  assert.ok(additive.includes("blendMode: 'srcAlphaOne'"));
+  assert.ok(additive.includes('for (const batch of batches) renderer.drawAlphaBatch(batch, true)'));
+  const positions = [
+    'drawBlendedBatchesInOrder(this, depthOrdered)', 'drawAdditive(this, depthAddBatches)',
+    'drawBlendedBatchesInOrder(this, overlayOrdered)', 'drawAdditive(this, overlayAddBatches)',
+  ].map(text => drawBlend.indexOf(text));
   assert.ok(positions.every((position, index) => position > 0 && (index === 0 || position > positions[index - 1])), 'the WebGL2 order the phases copy');
 });
 

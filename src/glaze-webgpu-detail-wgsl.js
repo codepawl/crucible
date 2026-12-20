@@ -64,8 +64,9 @@ fn detailMappedNormal(normal: vec3<f32>, texel: vec4<f32>, hasPrimary: bool, has
 `;
 
 // With a height map the maps are read at the shifted UV with the gradients of the unshifted one, and so is the detail map (src/detail-normal-shader.js, parallaxed).
-export function detailSampleWgsl(parallaxed) {
-  if (!parallaxed) return '  let detailSample = textureSample(detailNormalMap, detailSampler, input.textureUv * mapParameters.detail.zw);\n';
+export function detailSampleWgsl(parallaxed, secondUv) {
+  const uv = secondUv ? 'select(input.textureUv, input.lightUv, mapParameters.detailState.x > 1.5)' : 'input.textureUv';
+  if (!parallaxed) return '  let detailSample = textureSample(detailNormalMap, detailSampler, ' + uv + ' * mapParameters.detail.zw);\n';
   return '  let detailSample = textureSampleGrad(detailNormalMap, detailSampler, shiftedUv * mapParameters.detail.zw, textureGradientX * mapParameters.detail.zw, textureGradientY * mapParameters.detail.zw);\n';
 }
 

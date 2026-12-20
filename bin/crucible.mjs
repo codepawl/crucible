@@ -8,13 +8,14 @@ import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check
 import packageMetadata from '../package.json' with { type: 'json' };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
+const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.cru>] [--out <out.cru>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai|openai-responses] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--defer-tools] [--visual-review] [--staged] [--adaptive-effort] [--reference <image.png|image.jpg>] [--review-effort low|medium|high] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
        crucible providers list|add|default|remove|models|test|export|import [...]
        crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
        crucible pack <scene.cru> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]
        crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
+       crucible review <scene.cru> --out <new directory> [--plan <plan.json>] [--assets <directory>]
        crucible inspect <file> [--json] [--strict] [--max-problems <n>]`;
 const PACK_FLAGS = Object.freeze(['--out', '--poster', '--poster-size', '--runtime']);
 const PACK_SWITCHES = Object.freeze(['--no-poster']);
@@ -99,13 +100,17 @@ async function main(argumentList) {
     const { runConvertCommand } = await import('./crucible-convert.mjs');
     return runConvertCommand(rest);
   }
+  if (command === 'review') {
+    const { runReviewCommand } = await import('./crucible-review.mjs');
+    return runReviewCommand(rest);
+  }
   if (command === 'inspect') {
     const { runInspectCommand } = await import('./crucible-inspect.mjs');
     return runInspectCommand(rest);
   }
   if (command !== 'pack') {
     const usage = usageText();
-    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, providers, doctor, init, pack, packs, inspect, and convert.\n${usage}`);
+    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, providers, doctor, init, pack, packs, review, inspect, and convert.\n${usage}`);
     return 1;
   }
   try {

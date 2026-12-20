@@ -118,6 +118,22 @@ test('buildObjectIdLookup excludes Automatic floor and resolves createAsset mesh
   assert.equal(idToNodeId(3, assetLookup), 'mesh-1');
 });
 
+test('watched parts report shared horizontal and vertical edges, never diagonal or wrapped pixels', () => {
+  const pixels = new Uint8Array(4 * 3 * 4);
+  const lookup = [null, 'a', 'b', 'c', 'd', 'other'];
+  setScreenPixel(pixels, 4, 3, 0, 0, 1);
+  setScreenPixel(pixels, 4, 3, 1, 0, 2);
+  setScreenPixel(pixels, 4, 3, 0, 1, 3);
+  setScreenPixel(pixels, 4, 3, 3, 0, 4);
+  setScreenPixel(pixels, 4, 3, 1, 1, 5);
+  const labels = collectVisibleLabels({
+    nodes: lookup.slice(1).map(id => ({ id })), objectIdPixels: pixels, idToNodeId: lookup,
+    width: 4, height: 3, watched: new Set(['a', 'b', 'c', 'd']),
+  });
+  assert.deepEqual(labels.map(label => label.touchesFrame), [true, true, true, true, undefined]);
+  assert.deepEqual(labels.map(label => label.touching?.sort()), [['b', 'c'], ['a'], ['a'], [], undefined]);
+});
+
 test('collectVisibleLabels decodes bottom-up objectIdPixels, reports occluded_by and offscreen, and places badges on visible pixels only', () => {
   const width = 64;
   const height = 64;

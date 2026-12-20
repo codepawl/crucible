@@ -9,6 +9,7 @@ export const responseFormatField = z.enum(RESPONSE_FORMATS).optional();
 
 // Review and job answers are polled, so they default to the short form. A capability topic exists to be read in full.
 export const RESPONSE_FORMAT_DEFAULTS = {
+  scene_look: 'detailed',
   scene_review: 'concise',
   scene_render_status: 'concise',
   scene_render_result: 'concise',
@@ -38,6 +39,23 @@ function conciseShot(shot) {
   if (kept.animation === null) delete kept.animation;
   if (kept.motionTime === null) delete kept.motionTime;
   if (kept.rendererTime === 0) delete kept.rendererTime;
+  return kept;
+}
+
+// Keep the rendered dimensions, part IDs, positions, fallback and measurements.
+export function conciseLook(metadata) {
+  const kept = without(metadata, SHOT_DIAGNOSTICS.filter(key => key !== 'width' && key !== 'height'));
+  const fixes = new Set();
+  if (metadata.diagnostics) {
+    kept.diagnostics = metadata.diagnostics.map(finding => {
+      const compact = { ...finding };
+      if (finding.kind === finding.id) delete compact.kind;
+      if (finding.target === finding.where) delete compact.target;
+      if (fixes.has(finding.fix)) delete compact.fix;
+      fixes.add(finding.fix);
+      return compact;
+    });
+  }
   return kept;
 }
 

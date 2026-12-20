@@ -15,7 +15,7 @@ const isFiniteScale = value => (Array.isArray(value) ? value.length === 2 : true
 const isUvScale = value => (Array.isArray(value) ? value.length === 2 : true) && components(value).every(part => isFiniteNumber(part) && part > 0 && part <= DETAIL_UV_SCALE_MAX);
 
 /** The reason this material's detail normal map cannot be drawn exactly as WebGL2 draws it, or null. */
-export function detailNormalRefusal(material, maxAnisotropy) {
+export function detailNormalRefusal(material, maxAnisotropy, secondUv = false) {
   const { detailNormalMap, detailNormalScale, detailUvScale, detailRoughnessStrength } = material ?? {};
   if (!detailNormalMap) {
     const orphan = [detailNormalScale, detailUvScale, detailRoughnessStrength].some(value => value !== undefined);
@@ -28,7 +28,7 @@ export function detailNormalRefusal(material, maxAnisotropy) {
   if (detailUvScale !== undefined && !isUvScale(detailUvScale)) return `detailUvScale must be within (0, ${DETAIL_UV_SCALE_MAX}] (#4360)`;
   const strength = detailRoughnessStrength;
   if (strength !== undefined && !(isFiniteNumber(strength) && strength >= 0 && strength <= 1)) return 'detailRoughnessStrength must be between 0 and 1 (#4360)';
-  return materialMapRefusal(detailNormalMap, maxAnisotropy);
+  return materialMapRefusal(detailNormalMap, maxAnisotropy, secondUv);
 }
 
 /** Group 2 entries 13 and 14: the detail texture and sampler, or the white texture and the default sampler when there is none. */

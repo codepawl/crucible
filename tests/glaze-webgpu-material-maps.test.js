@@ -116,6 +116,8 @@ test('each glTF map chooses its own UV set without changing the material buffer 
   for (const derivative of ['dpdx', 'dpdy']) {
     const gradient = derivative + '(select(input.textureUv, input.lightUv, mapParameters.flags.x > 1.5))';
     assert.ok(dual.includes(gradient));
-    assert.ok(createWebGpuOpaqueShader({ lightMap: true, detail: true }).includes(gradient));
+    const active = 'select(mapParameters.detailState.x, mapParameters.flags.x, mapParameters.flags.x > 0.5)';
+    const detailed = createWebGpuOpaqueShader({ lightMap: true, detail: true });
+    assert.ok(detailed.includes(derivative + '(select(input.textureUv, input.lightUv, ' + active + ' > 1.5))'));
   }
 });

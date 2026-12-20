@@ -1,1 +1,0 @@
-- Version 2 scenes can place a GLB and use WebGPU when its geometry and materials support it (#4350).

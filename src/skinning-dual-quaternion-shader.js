@@ -2,6 +2,7 @@
 // Loaded lazily when a recipe uses `node.skin.preserveVolume: true` or imported directly for custom `createDualQuaternionSkinPose` scenes.
 import { deformationSupport, shaderTransforms } from './shader-registry.js';
 import { createSkinPose } from './skinning.js';
+export { skinPositionsDualQuaternion } from './skinning-dual-quaternion.js';
 
 /** Uniform value of `skinEnabled` that selects dual quaternion skinning on the GPU vertex path. */
 export const DUAL_QUATERNION_SKIN_MODE = 2;
