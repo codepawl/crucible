@@ -65,14 +65,11 @@ import { fitWorldShadowView, resolveShadowLight, shadowBiasPerSlope, sunShadowMa
 import { fitStudioShadowView } from './studio-shadow-fit.js';
 import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
-import { isBloomActive, resolveEffects } from './effects.js';
-import { isAmbientOcclusionActive } from './glaze-webgpu-ambient-occlusion.js';
-import { isDepthOfFieldActive } from './glaze-webgpu-depth-of-field.js';
-import { isMotionBlurActive, previousViewProjectionOf } from './glaze-webgpu-motion-blur.js';
+import { resolveEffects } from './effects.js';
+import { previousViewProjectionOf } from './glaze-webgpu-motion-blur.js';
 import { postTargetMethods } from './glaze-webgpu-post-targets.js';
-import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
 import { recordWebGpuPostPass } from './glaze-webgpu-post-pass.js';
-import { packPostUniforms, POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
+import { POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS } from './glaze-webgpu-post.js';
 
 const DEFAULT_MSAA_SAMPLES = 4;
 const DEFAULT_SHADOW_DEPTH_BIAS = 1;
@@ -132,6 +129,7 @@ export class WebGPUGlazeRenderer {
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr && !this.benchmark);
     this.reversedDepth = Boolean(!this.benchmark && options.reversedDepth !== false);
+    this.initPostOptions(options);
     this.compactColor = options.compactColor ?? true;
     this.culling = options.culling ?? true;
     const { lodPixelError = DEFAULT_LOD_PIXEL_ERROR } = options;
@@ -275,6 +273,7 @@ export class WebGPUGlazeRenderer {
     this.tintShadowPipeline = null;
 
     this.createColorDepthTargets(Math.max(1, this.canvas.width || 300), Math.max(1, this.canvas.height || 150));
+    if (this.defaultLook !== null) this.syncLook(this.defaultLook);
     this.buildBatches();
     this.createProbeResources();
 
@@ -1124,7 +1123,7 @@ export class WebGPUGlazeRenderer {
     return layers;
   }
 
-  render(frame) {
+  render(frame, postTarget = null) {
     if (this.disposed) return;
     if (frame.pass !== undefined) throw new Error('The WebGPU renderer draws no render pass into the canvas. Fix: await renderer.readObjectIds(frame) for the object ID image (#4364).');
     const width = Math.max(1, this.canvas.width || 300);
@@ -1143,6 +1142,7 @@ export class WebGPUGlazeRenderer {
       ...frame.environment,
     };
     environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
+    this.syncLook(environment.look ?? this.defaultLook);
     updateLightingState(this.lighting, environment, { world: this.world });
     syncAreaLightShadowCasters(this.lighting, environment);
 
@@ -1187,19 +1187,7 @@ export class WebGPUGlazeRenderer {
     if (this.waterModule) this.waterModule.writeWaterUniforms(this, frame);
 
     const effects = resolveEffects(frame.effects);
-    const postEffects = webGpuPostEffectsActive(effects, frame) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
-    if (postEffects && !this.hdr) {
-      throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
-    }
-    const bloomActive = isBloomActive(effects);
-    if (bloomActive) this.ensureBloomChain();
-    const depthOfFieldActive = isDepthOfFieldActive(effects);
-    if (depthOfFieldActive) this.ensureDepthOfField();
-    const motionBlurActive = isMotionBlurActive(effects, frame);
-    if (motionBlurActive) this.ensureMotionBlur();
-    const ambientOcclusionActive = isAmbientOcclusionActive(effects);
-    if (ambientOcclusionActive) this.ensureAmbientOcclusion();
-    const keepDepth = depthOfFieldActive || motionBlurActive || ambientOcclusionActive;
+    const { bloomActive, depthOfFieldActive, motionBlurActive, ambientOcclusionActive, keepDepth } = this.preparePostTargets(effects, frame);
 
     const flatBackdrop = !this.transparent && frame.flatBackground;
     const clearColor = flatBackdrop ? [...flatBackdrop, 1] : clearColourFor(this.background, this.transparent);
@@ -1224,7 +1212,7 @@ export class WebGPUGlazeRenderer {
 
     if (redrawLocalShadows) drawCalls += recordLocalShadows(this, encoder, FRAME_UNIFORM_OFFSETS.lightProjection, !redrawShadows && cascadeLayers.length === 0);
 
-    const swapView = this.backend.context.getCurrentTexture().createView();
+    const swapView = postTarget ? postTarget.view : this.backend.context.getCurrentTexture().createView();
     // A frame that blurs resolves into the depth of field texture (or the motion blur one), and the blur passes write the frame bloom and the post pass read.
     const blurSource = depthOfFieldActive ? this.depthOfField.sceneView : (motionBlurActive ? this.motionBlur.sceneView : this.hdrResolveView);
     const resolveDestination = this.hdr ? blurSource : swapView;
@@ -1391,7 +1379,7 @@ export class WebGPUGlazeRenderer {
     }
     if (bloomActive) drawCalls += this.bloomChain.record(encoder, effects.bloom);
 
-    if (this.hdr) drawCalls += recordWebGpuPostPass(this, encoder, swapView, { width, height, effects, frame });
+    if (this.hdr) drawCalls += recordWebGpuPostPass(this, encoder, swapView, { width, height, effects, frame, ...(postTarget ? { pipeline: postTarget.pipeline } : {}) });
 
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = drawCalls + (glassPass?.drawCalls ?? 0);
@@ -1447,7 +1435,7 @@ export class WebGPUGlazeRenderer {
     this.msaaColorTexture?.destroy?.();
     this.msaaDepthTexture?.destroy?.();
     this.hdrResolveTexture?.destroy?.();
-    this.releasePostTargets();
+    this.disposePostTargets();
     this.fallbackBloomTexture?.destroy?.();
     this.whiteTexture?.destroy?.();
     this.defaultMaterialParameters?.destroy?.();
@@ -1463,7 +1451,7 @@ export class WebGPUGlazeRenderer {
   }
 }
 
-Object.assign(WebGPUGlazeRenderer.prototype, postTargetMethods);
+Object.defineProperties(WebGPUGlazeRenderer.prototype, Object.getOwnPropertyDescriptors(postTargetMethods));
 
 export async function createWebGpuGlazeRenderer(canvas, parts, options = {}) {
   return WebGPUGlazeRenderer.create(canvas, parts, options);

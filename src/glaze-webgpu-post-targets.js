@@ -1,15 +1,49 @@
 // The optional targets of the WebGPU post pass: the bloom pyramid, the depth of field and motion blur scene textures and the occlusion target. Each is made
 // on the first frame that needs it, so a scene without the effect pays nothing, and all are released when the frame size changes. The
 // methods are installed on `WebGPUGlazeRenderer` so the renderer file stays at its size (#3381); they read the renderer's own fields.
-import { WebGpuAmbientOcclusion } from './glaze-webgpu-ambient-occlusion.js';
-import { WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
-import { WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
-import { WebGpuBloomChain } from './glaze-webgpu-post.js';
+import { isBloomActive } from './effects.js';
+import { isAmbientOcclusionActive, WebGpuAmbientOcclusion } from './glaze-webgpu-ambient-occlusion.js';
+import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
+import { isDepthOfFieldActive, WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
+import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook } from './glaze-webgpu-look.js';
+import { isMotionBlurActive, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
+import { compositeWebGpuOverlay } from './glaze-webgpu-overlay.js';
+import { WebGpuBloomChain, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
+
+let floatOutputModulePromise = null;
+let depthReadbackModulePromise = null;
+
+function loadFloatOutputModule() {
+  floatOutputModulePromise ??= import('./glaze-webgpu-float-output.js');
+  return floatOutputModulePromise;
+}
+
+function loadDepthReadbackModule() {
+  depthReadbackModulePromise ??= import('./glaze-webgpu-depth-readback.js');
+  return depthReadbackModulePromise;
+}
 
 export const postTargetMethods = {
-  // The post pass reads the bloom pyramid and the occlusion target when a frame made them, and a white texel when it did not.
+  initPostOptions(options) {
+    this.depth = Boolean(options.depth && !this.benchmark);
+    this.defaultLook = this.benchmark ? null : (options.look ?? options.environment?.look ?? null);
+    this.look = null;
+    this.lookSource = null;
+    this.lookTexture = null;
+    this.lookView = null;
+  },
+
+  get depthTexture() {
+    return this.depth ? this.msaaDepthTexture : null;
+  },
+
+  // The post pass reads the bloom pyramid, occlusion target and look 3D LUT when a frame made them, and placeholders when it did not.
   createPostBindGroup() {
     this.fallbackPostView ??= this.fallbackBloomTexture.createView();
+    if (!this.fallbackLookView) {
+      this.fallbackLookTexture = createFallbackLookTexture(this.device);
+      this.fallbackLookView = this.fallbackLookTexture.createView();
+    }
     return this.device.createBindGroup({
       label: 'glaze-webgpu-post-bind-group',
       layout: this.layouts.postBindGroupLayout,
@@ -19,8 +53,73 @@ export const postTargetMethods = {
         { binding: 2, resource: { buffer: this.postUniformBuffer } },
         { binding: 3, resource: this.bloomChain?.resultView ?? this.fallbackPostView },
         { binding: 4, resource: this.ambientOcclusion?.view ?? this.fallbackPostView },
+        { binding: 5, resource: this.lookView ?? this.fallbackLookView },
       ],
     });
+  },
+
+  syncLook(lookSource) {
+    if (this.benchmark) return;
+    const requested = lookSource ?? null;
+    if (requested === this.lookSource && (requested === null || this.lookTexture !== null)) return;
+    if (requested !== null && !this.hdr) {
+      throw new Error('look needs the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+    }
+    const resolved = resolveWebGpuLook(requested);
+    this.lookTexture?.destroy?.();
+    this.lookTexture = null;
+    this.lookView = null;
+    this.lookSource = requested;
+    this.look = resolved;
+    if (resolved) {
+      this.lookTexture = createWebGpuLookTexture(this.device, resolved);
+      this.lookView = this.lookTexture.createView();
+    }
+    if (this.hdr && this.hdrResolveView) {
+      this.postBindGroup = this.createPostBindGroup();
+    }
+  },
+
+  disposePostTargets() {
+    this.releasePostTargets();
+    this.lookTexture?.destroy?.();
+    this.fallbackLookTexture?.destroy?.();
+    this.overlayCompositor?.dispose?.();
+    this.lookTexture = null;
+    this.lookView = null;
+    this.fallbackLookTexture = null;
+    this.fallbackLookView = null;
+    this.overlayCompositor = null;
+    this.look = null;
+    this.lookSource = null;
+  },
+
+  drawOverlayCanvas(overlayCanvas, options) {
+    compositeWebGpuOverlay(this, overlayCanvas, options);
+  },
+
+  async readFloatPixels(frame, region) {
+    const { readWebGpuFloatPixels } = await loadFloatOutputModule();
+    return readWebGpuFloatPixels(this, frame, region);
+  },
+
+  async readDepth(region) {
+    const { readWebGpuDepth } = await loadDepthReadbackModule();
+    return readWebGpuDepth(this, region);
+  },
+
+  preparePostTargets(effects, frame) {
+    const postEffects = webGpuPostEffectsActive(effects, frame, { hasLook: Boolean(this.look) }) || isAutoExposureActive(frame.effects) || isMotionBlurActive(effects, frame);
+    if (postEffects && !this.hdr) throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, look, linearOutput, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+    const bloomActive = isBloomActive(effects);
+    const depthOfFieldActive = isDepthOfFieldActive(effects);
+    const motionBlurActive = isMotionBlurActive(effects, frame);
+    const ambientOcclusionActive = isAmbientOcclusionActive(effects);
+    if (bloomActive) this.ensureBloomChain();
+    if (depthOfFieldActive) this.ensureDepthOfField();
+    if (motionBlurActive) this.ensureMotionBlur();
+    if (ambientOcclusionActive) this.ensureAmbientOcclusion();
+    return { bloomActive, depthOfFieldActive, motionBlurActive, ambientOcclusionActive, keepDepth: this.depth || depthOfFieldActive || motionBlurActive || ambientOcclusionActive };
   },
 
   releasePostTargets() {
@@ -28,10 +127,14 @@ export const postTargetMethods = {
     this.depthOfField?.dispose();
     this.motionBlur?.dispose();
     this.ambientOcclusion?.dispose();
+    this.floatOutput?.dispose?.();
+    this.depthReadback?.dispose?.();
     this.bloomChain = null;
     this.depthOfField = null;
     this.motionBlur = null;
     this.ambientOcclusion = null;
+    this.floatOutput = null;
+    this.depthReadback = null;
   },
 
   ensureAmbientOcclusion() {

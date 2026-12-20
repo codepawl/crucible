@@ -680,6 +680,61 @@ const PATCHED_SCENES = Object.freeze([
   { name: 'frame-fade-monochrome', recipe: gradedScene, patch: () => ({ frame: { fade: 0.42, monochrome: 0.85 } }) },
   { name: 'frame-cinematic', recipe: gradedScene, patch: () => ({ frame: { cinematic: true } }) },
   {
+    name: 'look-warm',
+    recipe: () => {
+      const recipe = gradedScene();
+      recipe.environment.look = 'warm';
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'look-agx-high-contrast',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment.viewTransform = 'agx';
+      recipe.environment.look = 'agx-high-contrast';
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'look-teal-orange',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment.look = 'teal-orange';
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'frame-linear-output',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const neon = recipe.materials.find(material => material.emissiveColor);
+      neon.emissiveColor = [1, 0.35, 0.1];
+      neon.emission = 6;
+      recipe.effects.bloom = { strength: 0.35, radius: 1, threshold: 1 };
+      return recipe;
+    },
+    patch: () => ({ frame: { linearOutput: true } }),
+  },
+  {
+    name: 'frame-overlay-title',
+    recipe: () => {
+      const recipe = gradedScene();
+      recipe.environment.frameOverlay = {
+        text: [
+          { text: 'CRUCIBLE', font: 'inter', weight: 'bold', size: 0.1, tracking: 0.2, position: [0.5, 0.82], color: '#f4f1ea', opacity: 0.92 },
+          { text: 'WEBGPU PARITY', font: 'jetbrains-mono', weight: 'regular', size: 0.045, tracking: 0.15, position: [0.5, 0.91], color: '#d0d7e2', opacity: 0.85 },
+        ],
+      };
+      return recipe;
+    },
+    patch: () => ({ frame: { fade: 0.25 } }),
+  },
+  { name: 'depth-target-enabled', recipe: plainPbrScene, patch: () => ({ rendererOptions: { depth: true } }) },
+  {
     name: 'bloom-keep-hue',
     recipe: () => {
       const recipe = plainPbrScene();

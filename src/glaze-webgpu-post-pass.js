@@ -7,10 +7,12 @@ import { AUTO_EXPOSURE_SCALE_OFFSET, packPostUniforms } from './glaze-webgpu-pos
  * Records the post pass of `renderer` into `encoder`, drawing to `swapView`. `frame` is the caller's frame and `effects` its resolved
  * effects. Returns the number of passes recorded.
  */
-export function recordWebGpuPostPass(renderer, encoder, swapView, { width, height, effects, frame }) {
+export function recordWebGpuPostPass(renderer, encoder, swapView, { width, height, effects, frame, pipeline = renderer.pipelines.postPipeline }) {
   let passCount = 1;
   const time = frame.time ?? 0;
-  renderer.device.queue.writeBuffer(renderer.postUniformBuffer, 0, packPostUniforms(renderer.postUniformScratch, { width, height, effects, time, frame }));
+  const hasLook = Boolean(renderer.look);
+  const linearOutput = Boolean(frame.linearOutput);
+  renderer.device.queue.writeBuffer(renderer.postUniformBuffer, 0, packPostUniforms(renderer.postUniformScratch, { width, height, effects, time, frame, hasLook, linearOutput }));
   if (isAutoExposureActive(frame.effects)) {
     renderer.autoExposureMeter ??= new WebGpuAutoExposure(renderer.device, { sampler: renderer.postSampler });
     passCount += renderer.autoExposureMeter.record(encoder, {
@@ -33,7 +35,7 @@ export function recordWebGpuPostPass(renderer, encoder, swapView, { width, heigh
     }],
     timestampWrites: renderer.gpuTimer?.timestampWrites(false, true),
   });
-  postPass.setPipeline(renderer.pipelines.postPipeline);
+  postPass.setPipeline(pipeline);
   postPass.setBindGroup(0, renderer.postBindGroup);
   postPass.draw(3);
   postPass.end();

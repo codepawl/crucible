@@ -13,6 +13,8 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
     unconfigured: 0,
     writeBuffers: [],
     writeTextures: [],
+    externalImageCopies: [],
+    textureToBufferCopies: [],
   };
   const featureSet = new Set(features);
   const device = {
@@ -36,6 +38,9 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
       },
       writeTexture(destination, data, _layout, size) {
         created.writeTextures.push({ label: destination.texture.label, origin: destination.origin, size, length: data.length });
+      },
+      copyExternalImageToTexture(source, destination, size) {
+        created.externalImageCopies.push({ source: source.source, label: destination.texture.label, premultipliedAlpha: destination.premultipliedAlpha, size });
       },
       submit(commands) {
         created.submittedCommands += commands.length;
@@ -140,6 +145,9 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
           created.queryResolves += 1;
         },
         copyBufferToBuffer() {},
+        copyTextureToBuffer(source, destination, size) {
+          created.textureToBufferCopies.push({ label: source.texture.label, origin: source.origin, bytesPerRow: destination.bytesPerRow, size });
+        },
         finish() {
           return { encoded: true };
         },

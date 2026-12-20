@@ -739,6 +739,14 @@ function frameOverlayPicture(record, id) {
   return picture;
 }
 
+function compositeOverlay(record, surface, options) {
+  if (record.renderer.previewBackend === 'webgpu') {
+    record.renderer.drawOverlayCanvas(surface, options);
+  } else {
+    drawOverlayCanvas(canvas, surface, options);
+  }
+}
+
 function drawFrameOverlay(record, frame) {
   const overlay = record.scene.environment.frameOverlay;
   if (!overlay || frame.pass || frame.outputFramebuffer || record.options.transparent) return;
@@ -752,7 +760,7 @@ function drawFrameOverlay(record, frame) {
   const picture = overlay.image ? frameOverlayPicture(record, overlay.image.image) : null;
   const drawn = picture ? overlay : { ...overlay, image: undefined };
   paintFrameOverlay(surface.getContext('2d'), drawn, { width, height, picture, scratch });
-  drawOverlayCanvas(canvas, surface, { brightness: 1 - (frame.fade ?? 0) });
+  compositeOverlay(record, surface, { brightness: 1 - (frame.fade ?? 0) });
 }
 
 function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
@@ -813,7 +821,7 @@ function drawTimelineOverlays(record, overlays, shotName, dip) {
   };
   const layers = overlays.map(overlay => ({ ...overlay, id: `${shotName}/${overlay.id}` }));
   const evaluated = paintOverlayShot(context, { overlays: layers }, 0, { width, height, projectTarget });
-  drawOverlayCanvas(canvas, surface, dip);
+  compositeOverlay(record, surface, dip);
   return auditOverlayLayout(evaluated, { width, height }).findings;
 }
 
@@ -1070,7 +1078,6 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.parts.some(part => isLiveGeometry(part.geometry))) return 'geometry that changes every frame draws on WebGL2';
-  if (scene.environment.frameOverlay) return 'the frame overlay draws on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
   if (scene.environment.rain) return 'rain draws on WebGL2';
   if (scene.environment.lines) return 'line art draws on WebGL2';

@@ -74,7 +74,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4571)', value => isEmpty(value) || value === 1 || value === 4),
   maxAnisotropy: refuse('maxAnisotropy must be a whole number from 1 to 16 (#4571)', value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 16)),
   lodPixelError: DRAWN,
-  depth: refuse('depth target readback requires WebGL2 (#4361)'),
+  depth: DRAWN,
   transparent: DRAWN,
   benchmark: DRAWN,
   // The WebGPU renderer reuses the slice fit of createCascadedShadows and draws the slices itself (src/glaze-webgpu-cascades.js).
@@ -82,7 +82,7 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   // Planes cut the colour, shadow and object ID passes (src/glaze-webgpu-clip-planes.js).
   clipPlanes: DRAWN,
   shading: refuse('WebGPU shading must be full or light (#4571)', value => isEmpty(value) || value === 'full' || value === 'light'),
-  look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
+  look: DRAWN,
   resolveCoplanar: DRAWN,
   reversedDepth: DRAWN,
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
@@ -308,7 +308,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   loop: refuse('seamless loops require WebGL2 (#4363)', isEmpty),
   reflectionTarget: refuse('water reflection targets require WebGL2 (#4364)', isEmpty),
   outputFramebuffer: refuse('output framebuffers require WebGL2 (#4364)', isEmpty),
-  linearOutput: refuse('linear output requires WebGL2 (#4361)'),
+  linearOutput: DRAWN,
   monochrome: DRAWN,
   cinematic: DRAWN,
   armorColor: refuse('armor shading requires WebGL2 (#4363)', isEmpty),
@@ -377,13 +377,13 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   // Rain draws its streaks and splashes in the WebGL2 blend pass and wets the ground through rain.wetness (src/rain.js).
   rain: refuse('rain (streaks, splashes and the wet ground it makes) requires WebGL2 (#4363)'),
   referenceImages: IGNORED,
-  // Title type and a catalog image painted on a 2D canvas and laid over the frame by the WebGL2 frame compositor (#4379).
-  frameOverlay: refuse('the frame overlay (title type and image) requires WebGL2 (#4361)', isEmpty),
+  // Title type and a catalog image painted on a 2D canvas and composited over the finished frame by the preview (src/glaze-webgpu-overlay.js).
+  frameOverlay: IGNORED,
   volumeTime: IGNORED,
   volumeShutter: IGNORED,
   explosionCenter: IGNORED,
   resolveCoplanar: DRAWN,
-  look: refuse('look (the look pass) requires WebGL2 (#4361)', isEmpty),
+  look: DRAWN,
   volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
   localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
   areaLights: refuse('area lights with an invalid ies profile require WebGL2 (#4362)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
@@ -547,6 +547,9 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (depthReason) reasons.push(depthReason);
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
+  if (!options?.benchmark && options?.hdr === false && (options?.look || options?.environment?.look)) {
+    reasons.push('look uses the WebGPU post pass, which needs hdr: true (#4361)');
+  }
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
   if (!mode) reasons.push(...webGpuTranslucentSceneRefusals(parts));
   const deviceFeatures = sharedWebGpuDevice()?.device?.features ?? null;
@@ -563,8 +566,8 @@ export function supportsWebGpuGlazeFrame(frame, options = {}) {
   if (!frame || typeof frame !== 'object') return verdict(['frame must be an object']);
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
-  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic)) {
-    reasons.push('fade, monochrome and cinematic use the WebGPU post pass, which needs hdr: true (#4361)');
+  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic || frame.linearOutput || frame.environment?.look)) {
+    reasons.push('fade, monochrome, cinematic, linearOutput and look use the WebGPU post pass, which needs hdr: true (#4361)');
   }
   checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);
