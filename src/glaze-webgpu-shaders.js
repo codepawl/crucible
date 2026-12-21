@@ -362,7 +362,16 @@ fn fragmentMain(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     cloud = loopedCloudCover(direction, frame.skyTopAndTime.w, frame.windAndLoop.w);
   }
   cloud *= smoothstep(0.02, 0.22, direction.y) * (1.0 - smoothstep(0.5, 0.95, direction.y));
-  color = mix(color, mix(skyBottom, vec3<f32>(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
+  let fieldSunRadius = frame.ambientAndWorld.w;
+  if (fieldSunRadius > 0.0) {
+    let distanceToSun = length(direction - normalize(frame.lightDirectionAndBias.xyz));
+    let pixel = max(0.00001, fwidth(distanceToSun));
+    let disc = 1.0 - smoothstep(fieldSunRadius - pixel, fieldSunRadius + pixel, distanceToSun);
+    let glow = 0.82 / (1.0 + 36.0 * distanceToSun * distanceToSun);
+    color += vec3<f32>(1.0, 0.75, 0.46) * daylight * (3.5 * disc + glow);
+  } else {
+    color = mix(color, mix(skyBottom, vec3<f32>(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
+  }
   let outputRgb = select(color, pow(max(color, vec3<f32>(0.0)), vec3<f32>(2.2)), frame.hdrAndEnvironment.x > 0.5);
   return vec4<f32>(outputRgb, 1.0);
 }`;
@@ -1222,12 +1231,15 @@ const FILTERED_COLOR = `  let texel = vec2<f32>(1.0) / max(post.resolution.xy, v
 `;
 
 /** WGSL fullscreen HDR resolve + FXAA + view transform post shader matching `src/post.js`. */
-export function createWebGpuPostShader({ viewTransform = 'aces', transparent = false } = {}) {
+export function createWebGpuPostShader({ viewTransform = 'aces', transparent = false, explosionWgsl = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
+  const explosionBindings = explosionWgsl?.bindings ?? '';
+  const explosionFunctions = explosionWgsl?.functions ?? '';
+  const explosionCall = explosionWgsl?.call ?? '';
   return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
 @group(0) @binding(1) var frameSampler: sampler;
 // resolution: width, height, hasLook (0 or 1), linearOutput (0 or 1). grade: saturation, contrast, temperature, vignette. finish: grain, bloom strength, time, dither (0 or 1).
-// occlusion: strength, then the texel size of the half-resolution occlusion target. exposure: the auto exposure scale (1 when off), then monochrome, fade and bloom.keepHue.
+// occlusion: strength, the texel size of the half-resolution occlusion target, and skipPreVolume (1 when volume pass already ran FXAA/AO/bloom). exposure: the auto exposure scale (1 when off), then monochrome, fade and bloom.keepHue.
 struct PostUniforms {
   resolution: vec4<f32>,
   grade: vec4<f32>,
@@ -1239,9 +1251,9 @@ struct PostUniforms {
 @group(0) @binding(3) var bloomTexture: texture_2d<f32>;
 @group(0) @binding(4) var occlusionTexture: texture_2d<f32>;
 @group(0) @binding(5) var lookTexture: texture_3d<f32>;
-${transformWgsl}
+${explosionBindings}${transformWgsl}
 ${FULLSCREEN_TRIANGLE_WGSL}
-fn luminance(color: vec3<f32>) -> f32 {
+${explosionFunctions}fn luminance(color: vec3<f32>) -> f32 {
   return dot(color, vec3<f32>(0.299, 0.587, 0.114));
 }
 
@@ -1259,7 +1271,11 @@ fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   let uv = input.textureCoordinate;
-${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
+  let preVolumeDone = post.occlusion.w > 0.5;
+${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (preVolumeDone) {
+    color = center;
+  }
+  if (!preVolumeDone && post.occlusion.x > 0.0) {
     var visibility = 0.0;
     for (var row = -1; row <= 1; row++) {
       for (var column = -1; column <= 1; column++) {
@@ -1274,7 +1290,9 @@ ${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
   var bloomLight = vec3<f32>(0.0);
   if (post.finish.y > 0.0) {
     bloomLight = textureSampleLevel(bloomTexture, frameSampler, uv, 0.0).rgb * post.finish.y;
-    color += bloomLight;
+    if (!preVolumeDone) {
+      color += bloomLight;
+    }
   }
   // Linear output (#4361, src/linear-output-shader.js): scene radiance after bloom, with no auto exposure, view transform, look or clamp.
   if (post.resolution.w > 0.5) {
@@ -1303,7 +1321,7 @@ ${transparent ? STRAIGHT_COLOR : FILTERED_COLOR}  if (post.occlusion.x > 0.0) {
     mapped = mix(mapped, kept, bloomPeak / (bloomPeak + 0.02));
   }
   color = pow(mapped, vec3<f32>(1.0 / 2.2));
-  // The grade runs on the display colour, in the order of the WebGL2 post pass.
+${explosionCall}  // The grade runs on the display colour, in the order of the WebGL2 post pass.
   color = mix(color, vec3<f32>(luminance(color)), post.exposure.y);
   if (post.grade.x != 1.0) {
     color = mix(vec3<f32>(luminance(color)), color, post.grade.x);

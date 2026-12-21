@@ -28,7 +28,7 @@ export function webGpuDitherActive(effects) {
 }
 
 /** The post pass uniforms: resolution plus look and linear flags, then the grade (saturation, contrast, temperature, vignette), then grain, bloom strength, time and the dither switch, then the occlusion strength and its texel size. */
-export function packPostUniforms(target, { width, height, effects, time = 0, frame = {}, hasLook = false, linearOutput = false }) {
+export function packPostUniforms(target, { width, height, effects, time = 0, frame = {}, hasLook = false, linearOutput = false, skipPreVolumeEffects = false }) {
   target[0] = width;
   target[1] = height;
   target[2] = hasLook ? 1 : 0;
@@ -45,7 +45,7 @@ export function packPostUniforms(target, { width, height, effects, time = 0, fra
   target[12] = isAmbientOcclusionActive(effects) ? effects.ambientOcclusion : 0;
   target[13] = 1 / occlusionTarget.width;
   target[14] = 1 / occlusionTarget.height;
-  target[15] = 0;
+  target[15] = skipPreVolumeEffects ? 1 : 0;
   target[16] = 1;
   target[17] = frame.monochrome ?? 0;
   target[18] = frame.fade ?? 0;

@@ -28,6 +28,9 @@ import { applyWaterReflection, attachWaterReflection, attachWetMirror, wetMirror
 import { registerPuddleMask } from '../src/wetness-puddles.js';
 import '../src/linear-output-shader.js';
 import '../src/hair-shader.js';
+import '../src/explosion-shader.js';
+import { fogSkyVisibility } from '../src/fog-sky-visibility.js';
+import { registerVolumeGrid, floatToHalf } from '../src/volume-grid.js';
 import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
 import { paintFrameOverlay } from '../src/frame-overlay.js';
 import { drawOverlayCanvas } from './frame-compositor.js';
@@ -647,6 +650,61 @@ function parityPuddleMask() {
   return { width, height, data };
 }
 
+function parityFogField() {
+  const width = 16;
+  const height = 16;
+  const data = new Float32Array(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      const offset = (row * width + column) * 4;
+      const nx = (column + 0.5) / width;
+      const nz = (row + 0.5) / height;
+      const ridge = 0.45 + 0.55 * Math.sin(nx * Math.PI) * Math.sin(nz * Math.PI);
+      data[offset] = ridge;
+      data[offset + 1] = 1.6 + 1.8 * ridge;
+      data[offset + 2] = 0.4 * Math.cos(nz * Math.PI * 2);
+      data[offset + 3] = 0.3 * Math.sin(nx * Math.PI * 2);
+    }
+  }
+  return { width, height, data };
+}
+
+function parityFireVolumeGrid() {
+  const resolution = [16, 16, 16];
+  const total = resolution[0] * resolution[1] * resolution[2];
+  const density = new Uint16Array(total);
+  const temperature = new Uint16Array(total);
+  const flame = new Uint16Array(total);
+  const velocityX = new Uint16Array(total);
+  const velocityY = new Uint16Array(total);
+  const velocityZ = new Uint16Array(total);
+  for (let z = 0; z < resolution[2]; z++) {
+    for (let y = 0; y < resolution[1]; y++) {
+      for (let x = 0; x < resolution[0]; x++) {
+        const index = x + resolution[0] * (y + resolution[1] * z);
+        const ux = (x + 0.5) / resolution[0] * 2 - 1;
+        const uy = (y + 0.5) / resolution[1];
+        const uz = (z + 0.5) / resolution[2] * 2 - 1;
+        const radial = Math.hypot(ux, uz);
+        const plume = Math.max(0, 1 - radial / (0.85 - 0.35 * uy)) * Math.sin(uy * Math.PI);
+        const core = Math.max(0, 1 - Math.hypot(ux, (uy - 0.34) * 2.1, uz) / 0.58);
+        density[index] = floatToHalf(plume * 1.4);
+        temperature[index] = floatToHalf(core * 0.95);
+        flame[index] = floatToHalf(core * 0.85);
+        velocityX[index] = floatToHalf(0.6 * (ux * 0.3 + 0.4));
+        velocityY[index] = floatToHalf(1.8 * (0.4 + plume));
+        velocityZ[index] = floatToHalf(-0.3 * uz);
+      }
+    }
+  }
+  return {
+    kind: 'volume-grid',
+    resolution,
+    size: [1.6, 1.8, 1.6],
+    channels: { density, temperature, flame, velocityX, velocityY, velocityZ },
+  };
+}
+
 /**
  * Draws one scene. `backend` is `webgl2` or `webgpu`. Always answers with the support verdict; the picture is there only when the backend drew it.
  */
@@ -654,6 +712,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   await loadAllAgentSceneModules();
   registerLookData(lookData);
   if (patch?.puddleMaskId) registerPuddleMask(patch.puddleMaskId, parityPuddleMask());
+  if (patch?.volumeGridId) registerVolumeGrid(patch.volumeGridId, parityFireVolumeGrid());
   const scene = buildScene(recipe, time);
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
   const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
@@ -662,10 +721,15 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const parts = reflected ? reflected.parts : patchedParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const baseOptions = rendererOptionsFor(scene, parts, placement);
+  const patchedEnvironment = patch?.environment ? { ...baseOptions.environment, ...patch.environment } : baseOptions.environment;
+  if (patch?.fogField && patchedEnvironment.volumeFog) {
+    patchedEnvironment.volumeFog = { ...patchedEnvironment.volumeFog, field: parityFogField() };
+  }
   const options = {
     ...baseOptions,
     ...patch?.rendererOptions,
-    ...(patch?.environment ? { environment: { ...baseOptions.environment, ...patch.environment } } : {}),
+    ...(patch?.fogSkyVisibility ? { fogSkyVisibility } : {}),
+    environment: patchedEnvironment,
   };
   const frame = { ...frameFor(scene, options, time), ...patch?.frame };
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);

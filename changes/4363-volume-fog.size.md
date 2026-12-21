@@ -1,0 +1,1 @@
+- entry:glaze-webgpu+lazy: Adds lazy WebGPU volume fog, local volume, mesh volume and explosion shaders (+24.0 KiB gzip).

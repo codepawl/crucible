@@ -71,8 +71,8 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   memoryBudgetMiB: IGNORED,
   maximumMemoryBudgetMiB: IGNORED,
   createGpuTimer: IGNORED,
-  skyOpenness: IGNORED,
-  fogSkyVisibility: IGNORED,
+  skyOpenness: DRAWN,
+  fogSkyVisibility: DRAWN,
   deferProgramLink: IGNORED,
   deferEnvironmentPrefilter: IGNORED,
   denseSamples: refuse('denseSamples other than 1 or 4 requires WebGL2 (#4350)', value => isEmpty(value) || value === 1 || value === 4),
@@ -341,7 +341,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   apertureRotation: IGNORED,
   fStop: IGNORED,
   focusDistance: IGNORED,
-  volumeExplosion: refuse('volume fog requires WebGL2 (#4363)', isEmpty),
+  volumeExplosion: DRAWN,
   // A timeline shot's stage background: a clear colour that replaces the sky (#4382).
   flatBackground: DRAWN,
   explosionProgress: DRAWN,
@@ -398,13 +398,13 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   referenceImages: IGNORED,
   // Title type and a catalog image painted on a 2D canvas and composited over the finished frame by the preview (src/glaze-webgpu-overlay.js).
   frameOverlay: IGNORED,
-  volumeTime: IGNORED,
-  volumeShutter: IGNORED,
+  volumeTime: DRAWN,
+  volumeShutter: DRAWN,
   explosionCenter: IGNORED,
   resolveCoplanar: DRAWN,
   look: DRAWN,
-  volumeFog: refuse('volume fog requires WebGL2 (#4363)', value => !((value?.density ?? 0) > 0)),
-  localVolumes: refuse('local volumes require WebGL2 (#4363)', isEmptyList),
+  volumeFog: DRAWN,
+  localVolumes: DRAWN,
   areaLights: refuse('area lights with an invalid ies profile require WebGL2 (#4350)', lights => isEmptyList(lights) || lights.every(supportsLightProfile)),
   // The count is read before the renderer exists, by effectiveShadowCascades, to build the shadowCascades renderer option.
   shadowCascades: IGNORED,
@@ -569,8 +569,8 @@ export function supportsWebGpuGlazeScene(parts, options = {}) {
   if (depthReason) reasons.push(depthReason);
   checkFields(options, WEBGPU_OPTION_RULES, 'this option', reasons, 'renderer option');
   checkEnvironment(options?.environment, reasons);
-  if (!options?.benchmark && options?.hdr === false && (options?.look || options?.environment?.look)) {
-    reasons.push('look uses the WebGPU post pass, which needs hdr: true (#4350)');
+  if (!options?.benchmark && options?.hdr === false && (options?.look || options?.environment?.look || (options?.environment?.volumeFog?.density ?? 0) > 0 || options?.environment?.localVolumes?.length > 0)) {
+    reasons.push('look, volumeFog and localVolumes use the WebGPU post pass, which needs hdr: true (#4350)');
   }
   reasons.push(...webGpuGlassOptionRefusals(parts, options ?? {}, Boolean(mode)));
   if (!mode) reasons.push(...webGpuTranslucentSceneRefusals(parts));
@@ -588,8 +588,8 @@ export function supportsWebGpuGlazeFrame(frame, options = {}) {
   if (!frame || typeof frame !== 'object') return verdict(['frame must be an object']);
   const reasons = [];
   checkFields(frame, WEBGPU_FRAME_RULES, 'this frame field', reasons, 'frame field');
-  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic || frame.linearOutput || frame.environment?.look)) {
-    reasons.push('fade, monochrome, cinematic, linearOutput and look use the WebGPU post pass, which needs hdr: true (#4350)');
+  if (options?.hdr === false && (frame.fade || frame.monochrome || frame.cinematic || frame.linearOutput || frame.volumeExplosion || frame.environment?.look || (frame.environment?.volumeFog?.density ?? 0) > 0 || frame.environment?.localVolumes?.length > 0)) {
+    reasons.push('fade, monochrome, cinematic, linearOutput, volumeExplosion, volumeFog, localVolumes and look use the WebGPU post pass, which needs hdr: true (#4350)');
   }
   checkEffects(frame.effects, options?.hdr, reasons);
   checkEnvironment(frame.environment, reasons);

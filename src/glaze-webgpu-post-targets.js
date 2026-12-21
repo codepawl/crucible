@@ -9,7 +9,7 @@ import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING } from './glaz
 import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook } from './glaze-webgpu-look.js';
 import { isAnyMotionBlurActive, isObjectMotionBlurActive, previousViewProjectionOf, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
 import { compositeWebGpuOverlay } from './glaze-webgpu-overlay.js';
-import { ensureWebGpuPassSupport, validateWebGpuPassFrame } from './glaze-webgpu-passes.js';
+import { ensureWebGpuPassSupport, validateWebGpuPassFrame, WEBGPU_RENDER_PASS_MODES } from './glaze-webgpu-passes.js';
 import { getOrCreateWebGpuLitPipeline } from './glaze-webgpu-pipelines.js';
 import { WebGpuBloomChain, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
@@ -74,6 +74,12 @@ export const postTargetMethods = {
     this.fallbackMirrorUniforms = null;
     this.fallbackMirrorSampler = null;
     this.fallbackPuddleUniforms = null;
+    this.skyOpenness = options.skyOpenness ?? null;
+    this.fogSkyVisibility = options.fogSkyVisibility ?? null;
+    this.fogFieldOverride = null;
+    this.fogFieldDirty = false;
+    this.volumeFog = null;
+    this.volumeShadowWanted = false;
   },
 
   get depthTexture() {
@@ -147,6 +153,8 @@ export const postTargetMethods = {
     this.overlayCompositor = null;
     this.look = null;
     this.lookSource = null;
+    this.volumeFog?.dispose?.();
+    this.volumeFog = null;
   },
 
   ensureExtendedFrameLayouts() {
@@ -373,14 +381,115 @@ export const postTargetMethods = {
     this.stats.trianglesDrawn = trianglesDrawn;
   },
 
-  recordWebGpuMotionBlur(encoder, frame, effects, environment, width, height, pixelsPerUnit) {
+  setFogField(field) {
+    if (field === null) {
+      this.fogFieldOverride = null;
+      this.fogFieldDirty = true;
+      return;
+    }
+    this.fogFieldOverride = this.volumeFogModule ? this.volumeFogModule.validateFogField(field) : field;
+    this.fogFieldDirty = true;
+  },
+
+  prepareWebGpuVolumes(frame, environment) {
+    const requested = Boolean(
+      frame.volumeExplosion
+      || this.fogFieldOverride
+      || (environment.volumeFog?.density ?? 0) > 0
+      || (environment.volumeFog !== undefined && environment.volumeFog !== null && typeof environment.volumeFog !== 'object')
+      || (environment.localVolumes !== undefined && (!Array.isArray(environment.localVolumes) || environment.localVolumes.length > 0)),
+    );
+    if (!requested) {
+      if (this.volumeShadowWanted) {
+        this.volumeShadowWanted = false;
+        if (this.cascades) this.shadowsDirty = true;
+      }
+      return null;
+    }
+    if (!this.hdr || this.benchmark) {
+      if ((environment.volumeFog?.density ?? 0) > 0 || this.fogFieldOverride) {
+        throw new Error('Volume fog requires depth:true, active HDR and an opaque canvas');
+      }
+      if (Array.isArray(environment.localVolumes) && environment.localVolumes.length > 0) {
+        throw new Error('Local volumes require depth:true, active HDR and an opaque canvas');
+      }
+      if (frame.volumeExplosion) {
+        throw new Error('Volume explosion needs the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
+      }
+    }
+    if (!this.volumeFogModule) {
+      throw new TypeError('WebGPUGlazeRenderer: volumeFog, localVolumes and volumeExplosion need the volume fog module. Create the renderer with WebGPUGlazeRenderer.create, which loads it.');
+    }
+    this.volumeFog ??= new this.volumeFogModule.WebGpuVolumeFog(this);
+    const volumeFrame = this.volumeFog.prepareFrame(frame, environment);
+    if (volumeFrame.volumeShadowWanted !== this.volumeShadowWanted) {
+      this.volumeShadowWanted = volumeFrame.volumeShadowWanted;
+      if (this.cascades) this.shadowsDirty = true;
+    }
+    return volumeFrame;
+  },
+
+  recordWebGpuVolumeEmissionMask(encoder, frame, environment, pixelsPerUnit) {
+    const passes = ensureWebGpuPassSupport(this);
+    const { drawCalls } = passes.recordDraws(
+      encoder,
+      WEBGPU_RENDER_PASS_MODES.emission,
+      'emission',
+      { ...frame, pass: 'emission', passFloat: true, emissionMaskPass: true },
+      environment,
+      pixelsPerUnit,
+    );
+    this.volumeFog.localEmissionMaskReady = true;
+    return drawCalls;
+  },
+
+  volumeDestinationView(postState) {
+    if (postState?.preBloomVolumes) {
+      return this.volumeFog.ensurePreBloomSceneTarget(this.targetWidth, this.targetHeight);
+    }
+    return this.hdrResolveView;
+  },
+
+  recordWebGpuPreBloomVolumes(encoder, frame, environment, volumeFrame, postState, width, height) {
+    let drawCalls = 0;
+    if (volumeFrame.hasMeshVolumes) {
+      drawCalls += this.volumeFog.recordMeshVolumes(encoder, frame, width, height);
+    }
+    if (postState.preBloomVolumes) {
+      drawCalls += this.volumeFog.recordPreBloom(encoder, frame, environment, width, height);
+    }
+    return drawCalls;
+  },
+
+  recordWebGpuPostVolumes(encoder, frame, effects, environment, volumeFrame, postState, width, height, postTarget) {
+    let drawCalls = 0;
+    let postBindGroup = null;
+    if (postState.postVolumes) {
+      const result = this.volumeFog.recordPostVolumes(encoder, frame, effects, environment, volumeFrame, postState, width, height);
+      drawCalls += result.drawCalls;
+      postBindGroup = result.postBindGroup;
+    }
+    let explosionPipeline = null;
+    let explosionBindGroup = null;
+    if (volumeFrame.hasExplosion) {
+      const explosion = this.volumeFog.explosionPassOptions(frame, postTarget ? 'rgba16float' : this.backend.format);
+      explosionPipeline = explosion.explosionPipeline;
+      explosionBindGroup = explosion.explosionBindGroup;
+    }
+    const volumePost = postBindGroup || explosionPipeline
+      ? { postBindGroup, explosionPipeline, explosionBindGroup }
+      : null;
+    return { drawCalls, volumePost };
+  },
+
+  recordWebGpuMotionBlur(encoder, frame, effects, environment, width, height, pixelsPerUnit, destinationView = this.hdrResolveView) {
     if (isObjectMotionBlurActive(effects, frame)) {
       const passes = ensureWebGpuPassSupport(this);
       const { view: objectIdsView, drawCalls } = passes.ensureObjectIdViewForMotionBlur(encoder, environment, pixelsPerUnit);
       const previousViewProjection = frame.previousCamera
         ? previousViewProjectionOf(frame, width / height, this.world)
         : this.viewProjection;
-      return drawCalls + this.motionBlur.recordWithObjects(encoder, this.hdrResolveView, {
+      return drawCalls + this.motionBlur.recordWithObjects(encoder, destinationView, {
         inverseViewProjection: this.inverseViewProjection,
         previousViewProjection,
         objectIdsView,
@@ -392,10 +501,10 @@ export const postTargetMethods = {
       inverseViewProjection: this.inverseViewProjection,
       previousViewProjection: previousViewProjectionOf(frame, width / height, this.world),
     };
-    return this.motionBlur.record(encoder, this.hdrResolveView, camera);
+    return this.motionBlur.record(encoder, destinationView, camera);
   },
 
-  preparePostTargets(effects, frame) {
+  preparePostTargets(effects, frame, volumeFrame = null) {
     const motionBlurActive = isAnyMotionBlurActive(effects, frame);
     const postEffects = webGpuPostEffectsActive(effects, frame, { hasLook: Boolean(this.look) }) || isAutoExposureActive(frame.effects) || motionBlurActive;
     if (postEffects && !this.hdr) throw new Error('Post effects (depth of field, motion blur, ambient occlusion, bloom, grade, look, linearOutput, vignette, grain, dither, auto exposure) need the WebGPU renderer opened with hdr: true. Pass hdr: true or draw this scene with WebGL2.');
@@ -406,7 +515,17 @@ export const postTargetMethods = {
     if (depthOfFieldActive) this.ensureDepthOfField();
     if (motionBlurActive) this.ensureMotionBlur();
     if (ambientOcclusionActive) this.ensureAmbientOcclusion();
-    return { bloomActive, depthOfFieldActive, motionBlurActive, ambientOcclusionActive, keepDepth: this.depth || depthOfFieldActive || motionBlurActive || ambientOcclusionActive };
+    const preBloomVolumes = Boolean(volumeFrame?.emissiveLocal && bloomActive);
+    const postVolumes = Boolean(volumeFrame && (volumeFrame.hasVolumeFog || (volumeFrame.hasLocalVolumes && !preBloomVolumes)));
+    return {
+      bloomActive,
+      depthOfFieldActive,
+      motionBlurActive,
+      ambientOcclusionActive,
+      preBloomVolumes,
+      postVolumes,
+      keepDepth: this.depth || depthOfFieldActive || motionBlurActive || ambientOcclusionActive || Boolean(volumeFrame?.needsDepth),
+    };
   },
 
   releasePostTargets() {
@@ -417,6 +536,7 @@ export const postTargetMethods = {
     this.floatOutput?.dispose?.();
     this.depthReadback?.dispose?.();
     this.webGpuPasses?.releaseTargets?.();
+    this.volumeFog?.releaseTargets?.();
     this.bloomChain = null;
     this.depthOfField = null;
     this.motionBlur = null;
