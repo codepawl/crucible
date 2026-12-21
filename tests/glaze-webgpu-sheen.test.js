@@ -82,5 +82,5 @@ test('sheen and its layerMaps draw on WebGPU, while invalid layerMaps are refuse
   assert.equal(sheened({ sheenColor: [1, 1, 1], layerMaps: { sheenColorTexture: {} } }).supported, true);
   const invalid = sheened({ sheenColor: [1, 1, 1], layerMaps: { unknownSheenTexture: {} } });
   assert.equal(invalid.supported, false);
-  assert.match(invalid.reason, /\(#\d{4}\)$/);
+  assert.match(invalid.reason, /\(WebGPU limit\)$/);
 });

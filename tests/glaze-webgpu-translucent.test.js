@@ -155,7 +155,7 @@ test('additive, overlay, biased and glass-adjacent materials draw on WebGPU', ()
   assert.equal(supported([part({ alphaMode: 'add', opacity: 0.4 })]).supported, true);
   assert.equal(supported([part({ alphaMode: 'blend', depthTest: false, opacityBias: 0.1 })]).supported, true);
   assert.equal(supported([part({ alphaMode: 'mask', opacityBias: -0.2 })]).supported, true);
-  assert.deepEqual(supported([part({ alphaMode: 'blend', depthTest: 'no' })]).reasons, ['depthTest must be true or false (#4363)']);
+  assert.deepEqual(supported([part({ alphaMode: 'blend', depthTest: 'no' })]).reasons, ['depthTest must be true or false (WebGPU limit)']);
   assert.equal(supported([part({ alphaMode: 'add' }), part({ transmission: 1, roughness: 0.05 })]).supported, true, 'additive parts beside glass draw on WebGPU (#4363)');
   assert.equal(supported([part({ alphaMode: 'add', throughGlass: true }), part({ transmission: 1, roughness: 0.05 })]).supported, true, 'throughGlass additive parts draw on WebGPU (#4363)');
   assert.equal(supported([part({ transmission: 1, roughness: 0.05, depthTest: false })]).supported, true, 'glass ignores depthTest: false just like WebGL2 (#4363)');

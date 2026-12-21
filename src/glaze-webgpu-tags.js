@@ -66,7 +66,7 @@ export function isValidAssembly(value) {
 /** Refusal string for part.assembly combinations WebGL2 throws on, or null when WebGPU draws it. */
 export function assemblyRefusal(part) {
   if (!part?.assembly) return null;
-  if (!isValidAssembly(part.assembly)) return 'assembly needs finite offset and detailOffset vectors (#4363)';
+  if (!isValidAssembly(part.assembly)) return 'assembly needs finite offset and detailOffset vectors (WebGPU limit)';
   return null;
 }
 

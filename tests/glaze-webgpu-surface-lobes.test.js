@@ -89,5 +89,5 @@ test('clear coat and its layerMaps draw on WebGPU, while invalid layerMaps are r
   assert.equal(coated({ clearcoat: 1, layerMaps: { clearcoatTexture: {} } }).supported, true);
   const invalid = coated({ clearcoat: 1, layerMaps: { unknownCoatTexture: {} } });
   assert.equal(invalid.supported, false);
-  assert.match(invalid.reason, /\(#\d{4}\)$/);
+  assert.match(invalid.reason, /\(WebGPU limit\)$/);
 });
