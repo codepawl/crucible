@@ -22,7 +22,7 @@ for (const [list, light, label] of [['pointLights', point, 'point'], ['spotLight
   test(`a ${label} light with an invalid ies profile goes to WebGL2 (#4362)`, () => {
     const result = verdict(list, { ...light, ies: 'profile.ies' });
     assert.equal(result.supported, false);
-    assert.match(result.reasons[0], new RegExp(`${label} lights with an (?:invalid )?ies profile.*\\(#4350\\)`));
+    assert.match(result.reasons[0], new RegExp(`${label} lights with an (?:invalid )?ies profile.*\\(WebGPU limit\\)$`));
   });
 }
 

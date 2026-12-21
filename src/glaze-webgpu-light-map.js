@@ -33,15 +33,15 @@ export function lightMapRefusal(part, maxAnisotropy, deviceFeatures = null) {
   const material = part?.material;
   if (isEmpty(material) || !lightMapOf(material)) return null;
   const scale = material.lightMapScale ?? 1;
-  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0) return 'lightMapScale that is not a nonnegative number is an error on WebGL2 (#4350)';
-  if ((material.lightMap.colorSpace ?? 'srgb') !== 'srgb') return 'a light map that is not an sRGB texture is an error on WebGL2 (#4350)';
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0) return 'lightMapScale that is not a nonnegative number is an error on WebGL2 (WebGPU limit)';
+  if ((material.lightMap.colorSpace ?? 'srgb') !== 'srgb') return 'a light map that is not an sRGB texture is an error on WebGL2 (WebGPU limit)';
   const geometry = part.geometry;
-  if (part.skin || part.morph || !geometry?.lightUvs) return 'a light map on skinned or morphed geometry, or on geometry without lightUvs, is an error on WebGL2 (#4350)';
-  if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4350)';
+  if (part.skin || part.morph || !geometry?.lightUvs) return 'a light map on skinned or morphed geometry, or on geometry without lightUvs, is an error on WebGL2 (WebGPU limit)';
+  if (geometry.lightUvs.length !== geometry.positions.length / 3 * 2) return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (WebGPU limit)';
   for (const level of part.lods ?? []) {
     const levelGeometry = level?.geometry;
     if (levelGeometry?.lightUvs && levelGeometry.lightUvs.length !== levelGeometry.positions.length / 3 * 2) {
-      return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (#4350)';
+      return 'geometry lightUvs that do not match the vertex count are an error on WebGL2 (WebGPU limit)';
     }
   }
   return materialMapRefusal(material.lightMap, maxAnisotropy, false, deviceFeatures);

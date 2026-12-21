@@ -115,11 +115,11 @@ test('supportsWebGpuGlazeScene accepts translatable snippets and fails closed wi
 
   const emptyVerdict = supportsWebGpuGlazeScene([makeBoxPart('bad', { color: [1, 1, 1], snippet: {} })]);
   assert.equal(emptyVerdict.supported, false);
-  assert.match(emptyVerdict.reason, /\(#4363\)$/);
+  assert.match(emptyVerdict.reason, /\(WebGPU limit\)$/);
 
   const glassVerdict = supportsWebGpuGlazeScene([makeBoxPart('g', { color: [1, 1, 1], transmission: 0.8, snippet: validSnippet })]);
   assert.equal(glassVerdict.supported, false);
-  assert.match(glassVerdict.reason, /glass.*#4363/);
+  assert.match(glassVerdict.reason, /glass.*\(WebGPU limit\)$/);
 
   const unsupportedGlsl = {
     feature: 's00000001',
@@ -128,7 +128,7 @@ test('supportsWebGpuGlazeScene accepts translatable snippets and fails closed wi
   };
   const unsupportedVerdict = supportsWebGpuGlazeScene([makeBoxPart('u', { color: [1, 1, 1], snippet: unsupportedGlsl })]);
   assert.equal(unsupportedVerdict.supported, false);
-  assert.match(unsupportedVerdict.reason, /cannot translate to WGSL.*#4363/);
+  assert.match(unsupportedVerdict.reason, /cannot translate to WGSL.*\(WebGPU limit\)$/);
 });
 
 test('generates WGSL hooks across lit, shadow, tint-shadow, and object-ID shaders', () => {

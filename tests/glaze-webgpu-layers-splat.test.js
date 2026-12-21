@@ -44,7 +44,7 @@ test('surfaceCover validates slope/normalY/height, packs 12 floats and emits uni
   assert.equal(supportsWebGpuGlazeScene([makePart({ surfaceCover: slopeCover })]).supported, true);
   assert.match(surfaceCoverRefusal(makePart({ surfaceCover: { output: 'height' } })), /surfaceCover/);
   assert.match(surfaceCoverRefusal(makePart({ surfaceCover: slopeCover, transmission: 1 })), /transmission/);
-  assert.match(supportsWebGpuGlazeScene([makePart({ surfaceCover: { output: 'height' } })]).reason, /#4363/);
+  assert.match(supportsWebGpuGlazeScene([makePart({ surfaceCover: { output: 'height' } })]).reason, /\(WebGPU limit\)$/);
 
   const block = surfaceCoverBlock(slopeCover);
   assert.equal(block.length, 12);
@@ -87,7 +87,7 @@ test('layers and layerMaps validate ranges, enforce 3-texture cap and generate m
 
   // Refusals: array layerMaps, >3 maps, unknown key, out-of-range scalar, glass, beside splat
   assert.match(layersRefusal(makePart({ layerMaps: [{}] })), /layerMaps/);
-  assert.match(supportsWebGpuGlazeScene([makePart({ layerMaps: [{}] })]).reason, /#4363/);
+  assert.match(supportsWebGpuGlazeScene([makePart({ layerMaps: [{}] })]).reason, /\(WebGPU limit\)$/);
   assert.match(layersRefusal(makePart({ layerMaps: { clearcoatTexture: linearMap, clearcoatRoughnessTexture: linearMap, clearcoatNormalTexture: linearMap, sheenColorTexture: srgbMap } })), /more than 3/);
   assert.match(layersRefusal(makePart({ layerMaps: { surpriseTexture: linearMap } })), /unknown layerMaps/);
   assert.match(layersRefusal(makePart({ anisotropy: 2 })), /valid ranges/);
@@ -156,7 +156,7 @@ test('splat validates layers and rules, packs 88 uniform floats and skips vertex
   assert.equal(supportsWebGpuGlazeScene([makePart(splatMaterial)]).supported, true);
 
   assert.match(splatRefusal(makePart({ ...splatMaterial, map: srgbTex })), /valid layer/);
-  assert.match(supportsWebGpuGlazeScene([makePart({ ...splatMaterial, map: srgbTex })]).reason, /#4363/);
+  assert.match(supportsWebGpuGlazeScene([makePart({ ...splatMaterial, map: srgbTex })]).reason, /\(WebGPU limit\)$/);
   assert.match(splatRefusal(makePart({ ...splatMaterial, tag: 'water' })), /water/);
   assert.match(splatRefusal(makePart({ ...splatMaterial, layerMaps: { clearcoatTexture: linearTex } })), /layerMaps/);
   assert.match(splatRefusal(makePart({ ...splatMaterial, emissiveMap: srgbTex })), /emissiveMap/);

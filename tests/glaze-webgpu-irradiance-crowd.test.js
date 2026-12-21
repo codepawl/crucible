@@ -65,8 +65,8 @@ test('irradianceGrid validates fields, enforces texture slot cap, caches 3D uplo
   assert.equal(irradianceGridRefusal(makePart({ irradianceGrid: grid })), null);
   assert.equal(supportsWebGpuGlazeScene([makePart({ irradianceGrid: grid })]).supported, true);
 
-  // Invalid grid shapes are refused with #4363.
-  assert.match(supportsWebGpuGlazeScene([makePart({ irradianceGrid: {} })]).reason, /#4363/);
+  // Invalid grid shapes are refused with a permanent WebGPU limit tag.
+  assert.match(supportsWebGpuGlazeScene([makePart({ irradianceGrid: {} })]).reason, /\(WebGPU limit\)$/);
   assert.match(irradianceGridRefusal(makePart({ irradianceGrid: { ...grid, cellSize: 0 } })), /cellSize/);
   assert.match(irradianceGridRefusal(makePart({ irradianceGrid: { ...grid, size: [600, 2, 2] } })), /irradianceGrid/);
   assert.match(irradianceGridRefusal(makePart({ irradianceGrid: { ...grid, data: new Float32Array(4) } })), /Float32Array/);
@@ -139,8 +139,8 @@ test('crowd parts draw on WebGPU without resolveCoplanar when a native transform
   // Native transform allows standard WebGPU scenes.
   installCrowdShader({ joint: 0, stride: 0, velocity: [0, 0, 1], spacing: [1, 0, 0] });
   assert.equal(supportsWebGpuGlazeScene([crowdPart]).supported, true);
-  // Combining crowd with skin, morph or lods is still refused with #4363.
-  assert.match(supportsWebGpuGlazeScene([{ ...crowdPart, lods: [{ geometry: TRIANGLE, error: 2 }] }]).reason, /#4363/);
+  // Combining crowd with skin, morph or lods is refused with a permanent WebGPU limit tag.
+  assert.match(supportsWebGpuGlazeScene([{ ...crowdPart, lods: [{ geometry: TRIANGLE, error: 2 }] }]).reason, /\(WebGPU limit\)$/);
   // Missing palette without sampler is refused with #4363.
   const emptyCrowd = makePart({}, { crowd: {} });
   assert.equal(supportsWebGpuGlazeScene([emptyCrowd]).supported, false);

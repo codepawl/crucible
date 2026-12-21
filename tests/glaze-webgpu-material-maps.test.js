@@ -88,10 +88,10 @@ test('format, mip count and normal spread follow the descriptor', () => {
   assert.equal(bakesNormalSpread({ colorSpace: 'linear', mipLevels: [] }, true), false);
 });
 
-test('descriptors WebGPU cannot match are refused with the issue number', () => {
+test('descriptors WebGPU cannot match are refused with a permanent WebGPU limit tag', () => {
   assert.equal(materialMapRefusal({ image: {} }), null);
   for (const descriptor of [{ image: { compressed: {} } }, { uvChannel: 1 }, { minFilter: 9985 }, { magFilter: 1 }, { wrapT: 5 }]) {
-    assert.match(materialMapRefusal(descriptor), /\(#4350\)$/);
+    assert.match(materialMapRefusal(descriptor), /\(WebGPU limit\)$/);
   }
 });
 
@@ -142,9 +142,9 @@ test('precompressed KTX2 textures map to WebGPU formats, check device features a
   assert.equal(materialMapRefusal(bc7Srgb, 16, false, new Set(['texture-compression-bc'])), null);
   assert.equal(materialMapRefusal(etc2Rgb, 16, false, new Set(['texture-compression-etc2'])), null);
   assert.equal(materialMapRefusal(astc, 16, false, new Set(['texture-compression-astc'])), null);
-  assert.match(materialMapRefusal(bc7Srgb, 16, false, new Set()), /\(#4350\)$/);
-  assert.match(materialMapRefusal(bc1Rgb, 16, false, new Set(['texture-compression-bc'])), /\(#4350\)$/);
-  assert.match(materialMapRefusal(nonMultiple, 16, false, new Set(['texture-compression-bc'])), /\(#4350\)$/);
+  assert.match(materialMapRefusal(bc7Srgb, 16, false, new Set()), /\(WebGPU limit\)$/);
+  assert.match(materialMapRefusal(bc1Rgb, 16, false, new Set(['texture-compression-bc'])), /\(WebGPU limit\)$/);
+  assert.match(materialMapRefusal(nonMultiple, 16, false, new Set(['texture-compression-bc'])), /\(WebGPU limit\)$/);
 
   assert.equal(textureFormatFor(bc7Srgb), 'bc7-rgba-unorm-srgb');
   assert.equal(textureFormatFor(bc7Linear), 'bc7-rgba-unorm');

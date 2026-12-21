@@ -109,7 +109,7 @@ test('built-in installers declare accurate backends metadata and undeclared pass
   const webGl2OnlyPass = Object.assign(() => {}, { backends: ['webgl2'] });
   assert.equal(supportsWebGpuPass(webGl2OnlyPass), false);
   assert.equal(supportsWebGpuGlazeScene([samplePart], { passes: [webGl2OnlyPass] }).supported, false);
-  assert.match(supportsWebGpuGlazeScene([samplePart], { passes: [webGl2OnlyPass] }).reason, /\(#4364\)$/);
+  assert.match(supportsWebGpuGlazeScene([samplePart], { passes: [webGl2OnlyPass] }).reason, /\(WebGL2 only\)$/);
   assert.equal(supportsWebGpuPasses(null), true);
   assert.equal(supportsWebGpuPasses([]), true);
   assert.equal(supportsWebGpuPasses('bad'), false);
@@ -153,7 +153,7 @@ test('WebGPUGlazeRenderer rejects undeclared passes in options.passes', () => {
   const { backend } = createMockGpu();
   assert.throws(
     () => new WebGPUGlazeRenderer(backend, [samplePart], { hdr: true, ground: false, passes: [() => {}] }, { passModules }),
-    /#4364/,
+    /\(WebGL2 only\)/,
   );
 });
 

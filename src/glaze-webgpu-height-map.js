@@ -39,12 +39,12 @@ export function heightParallaxRefusal(material, maxAnisotropy, deviceFeatures = 
   const { scale, fade, steps } = HEIGHT_PARALLAX_LIMITS;
   const fadeDistance = material.heightFade ?? HEIGHT_PARALLAX_DEFAULTS.fade;
   const stepCount = material.heightSteps ?? HEIGHT_PARALLAX_DEFAULTS.steps;
-  if (!withinRange(material.heightScale, scale)) return 'heightScale outside its range is an error on WebGL2 (#4350)';
-  if (!withinRange(fadeDistance, fade)) return 'heightFade outside its range is an error on WebGL2 (#4350)';
-  if (!Number.isInteger(stepCount) || !withinRange(stepCount, steps)) return 'heightSteps outside its range is an error on WebGL2 (#4350)';
-  if (material.boxMapScale > 0 || NON_STANDARD_TAGS.includes(material.tag)) return 'a height map on a box-mapped, unlit or procedural material is an error on WebGL2 (#4350)';
-  if (material.heightMap.colorSpace !== 'linear') return 'a height map that is not a linear texture is an error on WebGL2 (#4350)';
-  if (material.alphaMode === 'mask') return 'a height map with alphaMode mask is an error on WebGL2 (#4350)';
+  if (!withinRange(material.heightScale, scale)) return 'heightScale outside its range is an error on WebGL2 (WebGPU limit)';
+  if (!withinRange(fadeDistance, fade)) return 'heightFade outside its range is an error on WebGL2 (WebGPU limit)';
+  if (!Number.isInteger(stepCount) || !withinRange(stepCount, steps)) return 'heightSteps outside its range is an error on WebGL2 (WebGPU limit)';
+  if (material.boxMapScale > 0 || NON_STANDARD_TAGS.includes(material.tag)) return 'a height map on a box-mapped, unlit or procedural material is an error on WebGL2 (WebGPU limit)';
+  if (material.heightMap.colorSpace !== 'linear') return 'a height map that is not a linear texture is an error on WebGL2 (WebGPU limit)';
+  if (material.alphaMode === 'mask') return 'a height map with alphaMode mask is an error on WebGL2 (WebGPU limit)';
   return materialMapRefusal(material.heightMap, maxAnisotropy, false, deviceFeatures);
 }
 

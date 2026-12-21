@@ -36,7 +36,7 @@ export function installWebGpuInitialPasses(renderer, passes) {
   }
   for (const pass of passes) {
     if (!supportsWebGpuPass(pass)) {
-      throw new Error('Every pass in options.passes must declare backends including "webgpu" to run on WebGPU (#4364).');
+      throw new Error('Every pass in options.passes must declare backends including "webgpu" to run on WebGPU (WebGL2 only).');
     }
     if (typeof pass === 'function') pass(renderer);
     else pass.install(renderer);
