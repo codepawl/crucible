@@ -51,7 +51,7 @@ export function attachTangentCodes(renderer, geometries, levels, createBuffer, v
 
 /** The vertex streams a lit batch draws with: the one list the opaque, culled and blended draws share. */
 export function litVertexStreams(batch) {
-  return { withNormal: true, withUv: batch.hasBaseMap || batch.canopy > 0, withSkyVisibility: batch.water?.surface === true, withTangent: batch.hasTangents === true, withColor: batch.hasVertexColors === true, groundVisibility: batch.groundVisibility === true, withWear: Boolean(batch.wear), withLightMap: batch.hasLightMap === true };
+  return { withNormal: true, withUv: batch.hasBaseMap || batch.canopy > 0 || Boolean(batch.snippet?.hasMaterialHook), withSkyVisibility: batch.water?.surface === true, withTangent: batch.hasTangents === true, withColor: batch.hasVertexColors === true, groundVisibility: batch.groundVisibility === true, withWear: Boolean(batch.wear), withLightMap: batch.hasLightMap === true };
 }
 
 export const TANGENT_VERTEX_INPUT_WGSL = `\n  @location(${TANGENT_LOCATION}) tangentCode: f32,`;

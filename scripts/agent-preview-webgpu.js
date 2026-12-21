@@ -28,7 +28,7 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, meshBlend, pixelGrid, lineArt] = await Promise.all([
+    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, meshBlend, pixelGrid, lineArt] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
@@ -39,12 +39,13 @@ async function openRuntime() {
       import('../src/glaze-webgpu-splat.js'),
       import('../src/glaze-webgpu-volume-fog.js'),
       import('../src/flush-crowd-feedback.js'),
+      import('../src/glaze-webgpu-material-snippet.js'),
       import('../src/glaze-webgpu-mesh-blend.js'),
       import('../src/glaze-webgpu-pixel-grid.js'),
       import('../src/glaze-webgpu-line-art.js'),
     ]);
     const passModules = { meshBlend, pixelGrid, lineArt };
-    const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, passModules, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, passModules, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
       if (runtime === opened) runtime = null;
@@ -100,7 +101,7 @@ function mapId(descriptor) {
 export function webGpuMaterialMapKey(parts, viewTransform) {
   return `${viewTransform ?? 'aces'}|${frameFlushes.get(parts)?.mode ?? ''}` + parts.map(part => {
     const material = part.material ?? {};
-    const key = `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${mapId(material.layerMaps)}:${mapId(material.layers)}:${mapId(material.splat)}:${mapId(material.surfaceCover)}:${mapId(material.irradianceGrid)}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
+    const key = `${mapId(material.environmentProbe?.data)}:${MAP_FIELDS.map(field => mapId(material[field])).join(',')}:${mapId(material.layerMaps)}:${mapId(material.layers)}:${mapId(material.splat)}:${mapId(material.surfaceCover)}:${mapId(material.irradianceGrid)}:${material.snippet?.feature ?? ''}:${material.snippet?.mask ?? ''}:${material.boxMapScale ?? 0}:${material.boxMapAxis ?? 1}`;
     const glass = [material.transmission, material.thickness, material.roughness, material.ior, material.attenuationColor, material.attenuationDistance, material.glassBoundary, material.dielectricPriority, material.mediumContinues];
     const liquidTag = material.tag === 'liquid' || material.tag === 'foam' ? material.tag : '';
     return [key, material.alphaMode, material.throughGlass, liquidTag, material.transmission ? glass.join(':') : ''].join(':');
@@ -108,7 +109,7 @@ export function webGpuMaterialMapKey(parts, viewTransform) {
 }
 
 // The preview builds synchronously on a shared device, bypassing WebGPUGlazeRenderer.create.
-export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, passModules }) {
+export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, passModules }) {
   return {
     cascadeModule: options.shadowCascades ? cascades : null,
     probeModule: parts.some(part => part.material?.environmentProbe) ? probes : null,
@@ -116,6 +117,7 @@ export function webGpuPreviewModules(parts, options, { cascades, probes, glassMo
     ...(waterReflectionModule ? { waterReflectionModule: parts.some(part => part.material?.waterReflection === true) ? waterReflectionModule : null } : {}),
     ...(parts.some(part => part.material?.layers) && splatModule ? { splatModule } : {}),
     ...(parts.some(part => Boolean(part?.crowd)) && crowdFeedbackModule ? { crowdFeedbackModule } : {}),
+    ...(parts.some(part => Boolean(part.material?.snippet)) && materialSnippetModule ? { materialSnippetModule } : {}),
     ...(glassModule ? { glassModule } : {}),
     ...(volumeFogModule ? { volumeFogModule } : {}),
     ...(passModules ? { passModules } : {}),
