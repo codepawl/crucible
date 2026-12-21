@@ -33,7 +33,7 @@ import { MINIMUM_BLUR_LEVEL, mipLevelCount, transmissionBlurLevel } from './tran
 
 // WebGL2 clamps the attenuation distance to the frame's largest distance; at thickness 0 any finite value absorbs nothing.
 const LARGEST_ATTENUATION_DISTANCE = 1e6;
-const GLASS_UNIFORM_FLOATS = 8;
+const GLASS_UNIFORM_FLOATS = 12;
 
 // Kept exported for WebGpuDepthLayers (src/glaze-webgpu-depth-layers.js + src/glaze-webgpu-refraction.js).
 export const GLASS_WGSL = `
@@ -42,6 +42,8 @@ struct GlassUniforms {
   state: vec4<f32>,
   // rgb: attenuation colour, a: coverage
   tint: vec4<f32>,
+  // x: first ray shell ID in compact mode, yzw: reserved
+  extra: vec4<f32>,
 };
 @group(3) @binding(0) var<uniform> glass: GlassUniforms;
 @group(3) @binding(1) var glassSceneColor: texture_2d<f32>;
@@ -152,7 +154,8 @@ export function packGlassUniforms(target, material, partScale = 1) {
   target[4] = attenuationColor[0];
   target[5] = attenuationColor[1];
   target[6] = attenuationColor[2];
-  target[7] = 1;
+  target[7] = glassBatchOpacity(material);
+  if (target.length > 8) target.fill(0, 8);
   return target;
 }
 

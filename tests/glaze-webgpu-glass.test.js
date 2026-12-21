@@ -12,7 +12,9 @@ import {
   webGpuGlassOptionRefusals,
   webGpuGlassRefusals,
 } from '../src/glaze-webgpu-glass.js';
-import { GLASS_WGSL, glassDrawOrder, packGlassUniforms } from '../src/glaze-webgpu-glass-pass.js';
+import { WebGpuDepthLayers } from '../src/glaze-webgpu-depth-layers.js';
+import { GLASS_WGSL, WebGpuGlassPass, glassDrawOrder, packGlassUniforms } from '../src/glaze-webgpu-glass-pass.js';
+import { refractiveShader } from '../src/glaze-webgpu-refraction.js';
 import { WEBGPU_INSTANCE_FLOATS, packWebGpuInstance } from '../src/glaze-webgpu-resources.js';
 import { createWebGpuBindGroupLayouts } from '../src/glaze-webgpu-pipelines.js';
 import { materialBinding } from '../src/glaze-webgpu-material-resources.js';
@@ -77,8 +79,22 @@ test('full glass, liquid and foam combinations draw on WebGPU while layered dept
   assert.equal(supportsWebGpuGlazeScene([glassPart()], { hdr: true, clipPlanes: [[0, 1, 0, 0]] }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([glassPart({ color: [0.3, 0.7, 0.8], tag: 'liquid' })], { hdr: true, environment: { liquid: { thickness: 0.8 } } }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([glassPart({ color: [0.95, 0.97, 1], tag: 'foam' })], { hdr: true }).supported, true);
-  assert.match(webGpuGlassRefusals(glassPart({ ...clearGlass, alphaMode: 'blend', opacity: 0.5 }), true)[0], /depth modes/);
-  assert.match(webGpuGlassRefusals(glassPart({ ...clearGlass, heightMap: {} }), true)[0], /texture maps/);
+  assert.deepEqual(webGpuGlassRefusals(glassPart({ ...clearGlass, alphaMode: 'blend', opacity: 0.5 }), true), []);
+  assert.deepEqual(webGpuGlassRefusals(glassPart({ ...clearGlass, alphaMode: 'mask', opacity: 0.6 }), true), []);
+  assert.deepEqual(webGpuGlassRefusals(glassPart({ ...clearGlass, heightMap: { image: { width: 4, height: 4 }, colorSpace: 'linear' }, heightScale: 0.02 }), true), []);
+  assert.deepEqual(webGpuGlassRefusals(glassPart({ ...clearGlass, detailNormalMap: { image: { width: 4, height: 4 }, colorSpace: 'linear' } }), true), []);
+  const depthOptions = { hdr: true, samples: 4, resolveCoplanar: Object.assign(() => {}, { mode: 'accurate' }) };
+  const tex = { image: { width: 4, height: 4 }, colorSpace: 'linear' };
+  for (const fields of [
+    { alphaMode: 'blend', opacity: 0.5 },
+    { alphaMode: 'mask', opacity: 0.6 },
+    { map: { image: { width: 4, height: 4 } }, heightMap: tex, heightScale: 0.02 },
+    { detailNormalMap: tex, detailUvScale: 4 },
+    { map: { image: { width: 4, height: 4 } }, normalMap: tex, heightMap: tex, heightScale: 0.02, detailNormalMap: tex },
+  ]) {
+    const verdict = supportsWebGpuGlazeScene([glassPart({ ...clearGlass, ...fields })], depthOptions);
+    assert.equal(verdict.supported, true, `depth mode ${JSON.stringify(fields)}: ${verdict.reasons.join('; ')}`);
+  }
 });
 
 test('only a scene with glass loads the glass pass, and a renderer without it refuses glass', async () => {
@@ -134,6 +150,11 @@ test('the glass uniforms and draw order follow WebGL2 drawGlassBatchFront', () =
   assert.deepEqual([...values.slice(0, 3)], [1, 1.5, 0]);
   assert.ok(values[3] > 1000, 'an endless attenuation distance is clamped to a finite one');
   assert.deepEqual([...values.slice(4)].map(value => Math.round(value * 10) / 10), [0.5, 0.6, 0.7, 1]);
+  const blended = packGlassUniforms(new Float32Array(12), { ...clearGlass, alphaMode: 'blend', opacity: 0.45 });
+  assert.equal(Math.round(blended[7] * 100) / 100, 0.45);
+  assert.deepEqual([...blended.slice(8)], [0, 0, 0, 0]);
+  const masked = packGlassUniforms(new Float32Array(12), { ...clearGlass, alphaMode: 'mask', opacity: 0.6 });
+  assert.equal(Math.round(masked[7] * 100) / 100, 0.6);
   const at = z => ({ parts: [{ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1] }] });
   const near = at(-1);
   const far = at(-9);
@@ -148,4 +169,124 @@ test('the glass shader joins the lit module and the tint pass carries the colour
   const tint = createWebGpuTintShadowShader();
   assert.match(tint, /output\.passing = instance\.normalColumn1\.w \* instance\.colorAndMetallic\.rgb/);
   assert.match(tint, /mix\(vec3<f32>\(1\.0\), passing, coverage\)/);
+});
+
+test('depth-peel glass preserves coverage for blend/mask in compact mode and omits height/detail bindings within 16 textures (#4363)', () => {
+  const compactSource = refractiveShader(GLASS_WGSL, true, true, false, true, false, false);
+  assert.match(compactSource, /let coverage = glass\.tint\.a;/);
+  assert.match(compactSource, /glass\.extra\.x/);
+  assert.doesNotMatch(compactSource, /glass\.tint\.w/);
+
+  const shaders = [];
+  const pipelines = [];
+  const written = [];
+  const makeBuffer = descriptor => ({ ...descriptor, destroy() {} });
+  const makeTexture = descriptor => ({ ...descriptor, createView: () => ({}), destroy() {} });
+  const device = {
+    limits: { maxTextureArrayLayers: 256, maxStorageBufferBindingSize: 1 << 27 },
+    createBindGroupLayout: descriptor => descriptor,
+    createPipelineLayout: descriptor => descriptor,
+    createBindGroup: descriptor => descriptor,
+    createShaderModule: descriptor => {
+      shaders.push(descriptor.code);
+      return descriptor;
+    },
+    createRenderPipeline: descriptor => {
+      pipelines.push(descriptor);
+      return descriptor;
+    },
+    createBuffer: makeBuffer,
+    createTexture: makeTexture,
+    createSampler: descriptor => descriptor,
+    queue: {
+      writeBuffer: (buffer, offset, data) => written.push({ buffer, offset, data: new Float32Array(data) }),
+    },
+  };
+  const layouts = createWebGpuBindGroupLayouts(device, { hdr: true });
+  const material = {
+    ...clearGlass,
+    alphaMode: 'blend',
+    opacity: 0.45,
+    thickness: 0.2,
+    heightMap: { image: { width: 4, height: 4 }, colorSpace: 'linear' },
+    heightScale: 0.03,
+    detailNormalMap: { image: { width: 4, height: 4 }, colorSpace: 'linear' },
+  };
+  const batch = {
+    parts: [glassPart(material)],
+    glass: true,
+    alphaMode: 'blend',
+    blendPipelineKey: 'ccw:back:blend:0:1:1:1:0:0:0',
+    frontFace: 'ccw',
+    cullMode: 'back',
+    hasBaseMap: true,
+    hasHeight: true,
+    hasDetail: true,
+    hasLightMap: false,
+    hasTangents: false,
+    hasVertexColors: false,
+    groundVisibility: false,
+    groundDetail: false,
+    wear: null,
+    canopy: 0,
+    surfaceCover: false,
+    layers: null,
+    hasIrradianceGrid: false,
+    compositeMode: 0,
+    retro: 0,
+    hair: false,
+    water: null,
+    waterVariant: 0,
+    instanceCount: 1,
+    indexCount: 3,
+    identityInstanceBindGroup: {},
+    materialBindGroup: {},
+    glassBindGroup: {},
+  };
+  const renderer = {
+    device,
+    layouts,
+    samples: 4,
+    canvas: { width: 64, height: 64 },
+    colorFormat: 'rgba16float',
+    depthFormat: 'depth24plus',
+    viewTransform: 'aces',
+    shading: 'full',
+    reversedDepth: false,
+    lighting: { wetness: 0 },
+    clip: { enabled: false },
+    cascadeShader: null,
+    heightShader: { bindings: 'var heightMap;', functions: '', samples: '' },
+    pipelines: { opaqueLayout: {} },
+    msaaDepthView: {},
+    batches: [batch],
+    rayShells: new Map([[batch.parts[0], 3]]),
+    glassModule: { GLASS_WGSL, packGlassUniforms, refractiveShader, WebGpuGlassExits: class { draw() { return {}; } dispose() {} } },
+  };
+  const depthLayers = new WebGpuDepthLayers(renderer);
+  depthLayers.compact = true;
+  depthLayers.views = [{}, {}];
+  depthLayers.rays = { destroy() {} };
+  depthLayers.bindings = new WeakMap();
+  const glass = new WebGpuGlassPass(renderer);
+  glass.sampleView = {};
+  depthLayers.prepare(batch, glass, {});
+
+  assert.equal(shaders.length, 1);
+  assert.doesNotMatch(shaders[0], /var heightMap/);
+  assert.doesNotMatch(shaders[0], /var detailNormalMap/);
+  const replay = pipelines.find(pipeline => pipeline.fragment?.entryPoint === 'replayLayer');
+  assert.deepEqual(replay.fragment.targets[0].blend, {
+    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+  });
+  const packed = written.at(-1).data;
+  assert.equal(Math.round(packed[7] * 100) / 100, 0.45);
+  assert.equal(packed[8], 3);
+  const frameTextures = layouts.frameBindGroupLayout.entries.filter(entry => entry.texture).length;
+  const materialTextures = layouts.glassMaterialBindGroupLayout.entries.filter(entry => entry.texture).length;
+  const group3Textures = replay.layout.bindGroupLayouts[3].entries.filter(entry => entry.texture).length;
+  assert.ok(frameTextures + materialTextures + group3Textures <= 16, `expected <= 16 fragment textures, got ${frameTextures + materialTextures + group3Textures}`);
+  depthLayers.dispose();
+  glass.dispose();
 });

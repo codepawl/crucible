@@ -13,6 +13,7 @@ import { createMaterialBindGroup } from './glaze-webgpu-material-resources.js';
 import { litVertexLayouts } from './glaze-webgpu-pipelines.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import {
+  ASSEMBLY_INSTANCE_OFFSET,
   WEBGPU_INSTANCE_FLOATS,
   alignBytes4,
   gpuBufferUsageFlags,
@@ -636,7 +637,7 @@ export class WebGpuRenderPasses {
         ? { ...litVertexStreams(batch), withUv: true }
         : litVertexStreams(batch);
 
-      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly || batch.canopy >= 3) {
+      if (isIdPass || !renderer.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.canopy >= 3) {
         pass.setBindGroup(1, resources.identityGroup);
         drawCalls += drawIndexedGeometry(pass, batch, batch.instanceCount, 0, streams);
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
@@ -654,6 +655,9 @@ export class WebGpuRenderPasses {
         viewProjection: renderer.viewProjection,
         pixelsPerUnit,
         pixelError: renderer.lodPixelError,
+        assemblyAmount: renderer.assemblyAmount,
+        assemblyOffsetSlot: ASSEMBLY_INSTANCE_OFFSET,
+        assemblyDetailSlot: ASSEMBLY_INSTANCE_OFFSET + 4,
       });
       if (selection.visibleCount === 0) continue;
       if (selection.isEverything) {

@@ -107,7 +107,7 @@ export function layerPlan(renderer, frame) {
     }
   }
   bound = solidLayerBound(sorted, bound);
-  if (bound > 16 && !sorted.some(batch => batch.deformed || batch.parts.some(part => part.crowd))) {
+  if (bound > 16 && !sorted.some(batch => batch.deformed || batch.hasAssembly || batch.parts.some(part => part.crowd))) {
     let projection = renderer.viewProjection;
     if (frame) {
       const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);

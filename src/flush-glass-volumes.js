@@ -37,7 +37,7 @@ export function glassVolume(view, boundaries) {
   const { source, matrix, geometry } = view;
   const { material } = source;
   if (!(material.thickness > 0) || material.mediumContinues || material.doubleSided || material.normalMap ||
-      material.alphaMode === 'mask' || material.opacity < 1 || view.planes?.length || source.lods?.length || source.assembly || source.crowd) return null;
+      material.alphaMode === 'mask' || (material.opacity ?? 1) + (material.opacityBias ?? 0) < 1 || view.planes?.length || source.lods?.length || source.assembly || source.crowd) return null;
   const inverse = mat3.fromMat4(mat3.create(), matrix);
   if (!mat3.invert(inverse, inverse)) return null;
   const analytic = Boolean(glassEllipsoid(view));
