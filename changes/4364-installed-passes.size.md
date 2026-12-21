@@ -1,3 +1,0 @@
-- entry:glaze-webgpu+lazy: Adds lazy WebGPU modules for mesh blend, pixel grid and line art passes.
-- entry:crucible-scene+lazy: Pulls the lazy WebGPU installed-pass modules through glaze-webgpu.
-- scene:agent-scene+lazy: Adds WebGPU dispatch and backend declarations on built-in pass installers.

@@ -1,2 +1,0 @@
-- entry:glaze-webgpu+lazy: Adds lazy WebGPU volume fog, local volume, mesh volume and explosion shaders (+38.4 KiB gzip).
-- entry:crucible-scene+lazy: Loads the same lazy WebGPU volume fog, local volume, mesh volume and explosion shaders (+26.3 KiB gzip).

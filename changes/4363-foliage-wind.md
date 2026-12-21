@@ -1,1 +1,0 @@
-- WebGPU now draws foliage, grass and impostor tags, wind sway, windScale and frame loops (#4363).

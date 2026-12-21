@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.32.0
+
+### Highlights
+- Zero unported Glaze features remain on WebGPU. Permanent specification limits and WebGL2-only API handles are now tagged with `(WebGPU limit)` or `(WebGL2 only)`, and the fallback regression guard tracks them so total refusals never grow (#4350).
+- All ten page viewers (`object`, `motion`, `nature`, `showcase`, `view2d`, landing foundry, `asset-viewer.js`, `file-scene.js`, `film-player.js`, and `createShowcaseViewer`) now share Crucible's device policy (`src/viewer-renderer.js`) with WebGPU-first selection, lazy loading, automatic WebGL2 fallback, and device-loss recovery (#4350).
+- Added a shared GLSL ES 3.00 to WGSL translator (`src/glaze-webgpu-glsl-to-wgsl.js`) powering `material.snippet` and user post-process passes (`installUserPasses`, `postPasses`) on WebGPU (#4363, #4364).
+
+### Rendering
+- WebGPU now draws full transmissive glass, liquid, and foam parity (`#4363`). Thick glass bodies render back-face exit passes, nested shells, and overlapping refraction layers. Rough glass samples mipmapped scene copies, and `mediumContinues` caps march opaque depth directly. Glass supports clip planes, reflection probes, `metallicRoughnessMap`, blended opacity, skinning, morphing, vertex colours, behind-glass additive beams, `throughGlass`, `samples: 1`, `shading: 'light'`, and non-HDR frames. `liquid` and `foam` render with `environment.liquid` and `frame.liquid` optics.
+- Glass can show objects outside the picture, previews adapt to overlapping films, and accurate renders separate more than 256 depths on WebGPU and WebGL2 (#4378). Overlapping animated faces stay in order as panels slide apart, change shape, or disappear without cutting holes underneath, with `realtime` and `accurate` depth modes on both backends.
+- WebGPU now draws `environment.volumeFog`, `environment.localVolumes`, and `frame.volumeExplosion` (#4363). Volume fog supports 2D height and flow fields (`setFogField`), detail octaves, warp, contrast, 8-light chord integrals, multi-scatter sun transmittance, mipmapped glow, `skyOpenness`, and 3D `fogSkyVisibility`. Local volumes support overlapping boxes and spheres, 3D grids, blackbody and ramp emission, velocity motion blur, cloud banks, closed mesh volumes (`fit: 'mesh'`), `lightsScene` fire lights, pre-bloom compositing, surface shadows, and blur. Volume shaders load lazily.
+- WebGPU now draws `environment.rain` and `frame.rain` (`src/glaze-webgpu-rain.js`, `src/glaze-webgpu-rain-wgsl.js`, `src/rain-config.js`) with falling streaks, ground splashes, intensity curves, `frame.loop` rain snapping, and paired `rain.wetness`. Extended `installRain(renderer)` for `WebGPUGlazeRenderer`, fixed WebGL2 `reversedDepth` rain occlusion (`rasterViewProjection`), and removed the WebGL2-only `rain` pin in `scripts/agent-preview-browser.js`.
+- WebGPU now draws planar water reflections (`waterReflection`, `attachWaterReflection`, `attachWetMirror`, `frame.reflectionTarget`), blended refractive water, `contactFoam`, and standing-water puddles (`environment.puddles` from height, cavity, or mask) (#4364).
+- WebGPU now renders all 22 built-in render passes, `passDepthRange`, `emissionMaskPass`, `material.aov`, `aovMap`, `transmissionMap`, and per-object motion blur (#4364).
+- WebGPU now runs user post-process passes (`installUserPasses`, `postPasses`) through `src/glaze-webgpu-user-pass.js` and the shared GLSL-to-WGSL translator, plus `options.passes`, `postStages`, mesh blend, pixel grid, and line art (#4364). Matches WebGL2 across `sceneColor`, `sceneDepth`, `resolution`, `time`, `cameraEye`, `depthAt`, `worldPointAt`, `worldNormalAt`, footprint helpers, `bandLimitedLine`, `objectSlotAt`, `sceneObjectIds`, `needs` (`normal`, `objectId`, `albedo`, `emission`), `luts`, `objects`, and `uniforms`, with multi-pass chaining and FXAA in one command encoder.
+- WebGPU now runs `material.snippet` (`src/glaze-webgpu-material-snippet.js`) across beauty, shadow, object ID, and built-in passes for `materialHook`, `waterHook`, `snippetMask`, `uniforms`, `gl_FragCoord`, and `discard` (#4363).
+- WebGPU now draws `part.assembly` with `lods` and `shadowLods`, plus `part.skin`, `part.morph`, `part.crowd`, and `part.assembly` in `resolveCoplanar` depth modes. Depth-peel glass supports `alphaMode: 'mask'`, `alphaMode: 'blend'`, `heightMap`, and `detailNormalMap` within 16 fragment textures (#4363).
+- WebGPU now draws foliage, grass, and impostor tags, wind sway, `windScale`, and frame loops (#4363).
+- WebGPU now draws baked 3D irradiance grids (`material.irradianceGrid`) and crowd deformation (`part.crowd`) across beauty, shadow, and object ID passes (#4363).
+- WebGPU now draws `surfaceCover`, `material.layers`, `material.splat` terrain blending, `material.layerMaps` (coat, sheen, and anisotropy maps), and layered PBR fields (`anisotropy`, `iridescence`, `emissionFresnel`, `emissionMask`, `softEdge`, and `normalMap.uvTransform`) (#4363).
+- WebGPU now draws armor, hair, fire, smoke, retro, inspection, explosion scaling, assembly offsets, and worn materials (paint chips, exposed metal, and dirt from vertex groups) (#4363).
+- WebGPU now supports subsurface cascades, light-mapped LODs and water, and box-mapped additive parts (#4350).
+- WebGPU now supports live geometry in-place buffer updates (`updatePartVertices`, `updateParts`), `geometry.vertexOpacity`, `geometry.colorAlpha`, vertex colours on water, and additive water (#4364).
+- Draw point, spot, and soft area light shadows on WebGPU using a shared 24-tile depth atlas (#4362).
+- Support KTX2 compressed textures (`bc7`, `bc1-rgba`, `bc3`, `etc2-rgb`, `etc2-rgba`, `astc-4x4`) and allow `aovMap` and `transmissionMap` beauty frames on WebGPU (#4360).
+- WebGPU can sample detail normal maps from the second UV set independently of the primary normal map (#4360).
+- Draw 3D `look` LUTs, `linearOutput` float readback, `frameOverlay`, and `depth: true` readback on WebGPU (#4361).
+- Transparent canvases with `hdr: false` draw on WebGPU without falling back to WebGL2 (#4361).
+- WebGPU now supports `shading: 'light'` with one sample per pixel, one sun shadow lookup, and simpler environment lighting.
+- WebGPU supports `benchmark: true` and `reversedDepth` (enabled by default for `'auto'` and `true`) with matching shader and depth-pass behavior (#4571).
+
+### Tools, docs and site
+- Discover scene fields in one request and check staged previews with your preferred reasoning settings (#65).
+
 ## 0.31.0
 
 ### Highlights

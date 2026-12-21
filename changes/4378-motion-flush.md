@@ -1,1 +1,0 @@
-- WebGPU and WebGL2 keep overlapping animated faces in order as panels slide apart, change shape or disappear, without cutting holes in the surface underneath. WebGL2 also follows live waves and wind at draw time (#4378)

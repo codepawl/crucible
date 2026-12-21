@@ -1,5 +1,0 @@
-- entry:coplanar-overlap: Keep the WebGL2 depth peeling, GPU pose capture, independent contact searches and wide ranks in the optional addon (#4378)
-- scene:agent-scene+lazy: Let scene recipes load the same two depth modes as raw renderers, including frame diagnostics (#4378)
-- goal:lit-box: Allow a depth addon to supply the main shader and per-frame draw commands without loading the addon in plain scenes (#4378)
-- goal:gltf-box: Share the frame hooks with models whose posed vertices need GPU capture (#4378)
-- goal:agent-scene: Expose validated mode choices to recipes and route unsupported WebGPU modes to WebGL2 (#4378)

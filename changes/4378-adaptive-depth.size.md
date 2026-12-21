@@ -1,2 +1,0 @@
-- entry:glaze-webgpu: Collect up to eight transparent depths per sample, share posed glass vertices across passes and trace off-screen rays (#4378)
-- entry:coplanar-overlap: Build the glass ray tree and sample animated contacts without reading WebGPU vertices back (#4378)

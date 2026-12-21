@@ -1,5 +1,0 @@
-- entry:glaze-webgpu: Adds WebGPU surface cover, layered PBR fields, layerMaps bind groups, and WGSL shaders alongside the support validators.
-- entry:glaze-webgpu+lazy: Includes the lazy WebGPU splat terrain module and texture array mip generator.
-- entry:crucible-scene+lazy: Grows by the WebGPU surface cover, layerMaps, and lazy splat modules pulled through glaze-webgpu.
-- entry:showcase+lazy: Grows by the WebGPU surface cover, layerMaps, and lazy splat modules pulled through glaze-webgpu.
-- scene:agent-scene+lazy: Includes the WebGPU surface cover, layerMaps, and lazy splat modules pulled through glaze-webgpu.

@@ -1,3 +1,0 @@
-- entry:glaze-webgpu: Translate bounded GLSL ES 3.00 material snippets to WGSL synchronously in the WebGPU support gate so unsupported snippets fail closed to WebGL2 (#4363)
-- entry:glaze-webgpu+lazy: Load the WebGPU material snippet runtime lazily when a scene uses material.snippet (#4363)
-- entry:crucible-scene+lazy: Share the WebGPU material snippet translator and lazy runtime with scene previews (#4363)

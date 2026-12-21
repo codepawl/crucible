@@ -1,1 +1,0 @@
-- Port baked 3D irradiance grids (`material.irradianceGrid`) and crowd deformation (`part.crowd`) across WebGPU beauty, shadow, and object ID passes (#4363).

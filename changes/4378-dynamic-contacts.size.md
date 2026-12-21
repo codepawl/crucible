@@ -1,2 +1,0 @@
-- scene:agent-scene+lazy: Keep transparent instances aligned with their contacts and retain small overlaps when moving meshes exceed the shared budget (#4378)
-- entry:coplanar-overlap: Sample custom crowd poses and group untouched neighbours so sparse contacts survive the draw limit (#4378)

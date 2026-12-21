@@ -1,1 +1,0 @@
-- WebGPU now supports `shading: 'light'` with one sample per pixel, one sun shadow lookup and simpler environment lighting.
