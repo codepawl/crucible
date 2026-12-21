@@ -786,6 +786,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     if (pixelGrid && renderer.pixelGrid) {
       renderer.pixelGrid.set(pixelGrid);
     }
+    if (frame.rain || options.environment?.rain) agentSceneModule('rain').installRain(renderer);
     if (frame.pass !== undefined || needsObjectMotion) installRenderPasses(renderer);
     if (needsObjectMotion) {
       const current = sampleWorldMatrices(parts);

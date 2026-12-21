@@ -152,6 +152,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
   return {
     preview: context.window.__agentPreview,
     previewColorOptions: context.previewColorOptions,
+    webGl2OnlyPreviewFeature: context.webGl2OnlyPreviewFeature,
     injectError: value => { renderError = value; },
     loseContext: () => { lost = true; },
     rejectReplacement: value => { replacementError = value; },

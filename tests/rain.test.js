@@ -204,3 +204,17 @@ test('installRain evaluates intensityCurve across seeks without accumulating sta
   assert.deepEqual(drawCalls.map(entry => entry.instanceCount), [200, 1000, 200]);
   renderer.dispose();
 });
+
+test('installRain uploads rasterViewProjection on WebGL2 when reversedDepth is active', () => {
+  const { renderer } = createMockGlRenderer();
+  const uploaded = [];
+  renderer.context.uniformMatrix4fv = (_location, _transpose, matrix) => uploaded.push(matrix);
+  renderer.reversedDepth = true;
+  renderer.rasterViewProjection = new Float32Array(16).fill(2);
+  installRain(renderer);
+  renderer.render({ eye: [0, 1.8, 5], time: 1, rain: { intensity: 0.5, density: 200, splashes: true, splashCount: 50 } });
+  assert.equal(uploaded.length, 2);
+  assert.equal(uploaded[0], renderer.rasterViewProjection);
+  assert.equal(uploaded[1], renderer.rasterViewProjection);
+  renderer.dispose();
+});
