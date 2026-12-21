@@ -18,14 +18,20 @@ import {
   layerMapEntries,
 } from './glaze-webgpu-layers.js';
 import { surfaceCoverKeyOf } from './glaze-webgpu-surface-cover.js';
+import {
+  getOrCreateIrradianceMaterialLayout,
+  irradianceGridBindEntries,
+  irradianceGridLayoutEntries,
+  uploadWebGpuIrradianceGrid,
+} from './glaze-webgpu-irradiance-grid.js';
 import { createBufferWithData } from './glaze-webgpu-resources.js';
 
-/** Batch key for all material maps, layers, layerMaps, splat and surfaceCover state. */
+/** Batch key for all material maps, layers, layerMaps, splat, surfaceCover and irradianceGrid state. */
 export function materialBatchKey(material, idFor) {
   const descriptors = materialMapDescriptors(material);
   const baseKey = `${[...descriptors, material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(material))}:${idFor(lightMapOf(material))}:${packMaterialParameters(material).join(',')}`;
   const splatKey = material?.layers ? `${idFor(material.layers)}:${idFor(material.splat)}:${JSON.stringify(material.splat ?? {})}` : '';
-  return `${baseKey}:${idFor(material?.wear)}:${surfaceCoverKeyOf(material)}:${layerBatchKey(material, idFor)}:${splatKey}`;
+  return `${baseKey}:${idFor(material?.wear)}:${surfaceCoverKeyOf(material)}:${layerBatchKey(material, idFor)}:${splatKey}:${idFor(material?.irradianceGrid)}`;
 }
 
 /** The map scales and flags, then the height and light blocks of the same uniform buffer. */
@@ -84,8 +90,10 @@ function glassMaps(renderer, uploads, parametersBuffer) {
   });
 }
 
-function createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, { heightUpload, detailUpload, lightUpload, layerUploads, hasHeight, hasDetail, hasLightMap }) {
-  const layout = getOrCreateLayerMaterialLayout(renderer, { hasHeight, hasDetail, hasLightMap, layerCount: layerUploads.length });
+function createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, { heightUpload, detailUpload, lightUpload, layerUploads, hasHeight, hasDetail, hasLightMap, irradianceUpload = null }) {
+  const layout = irradianceUpload
+    ? getOrCreateIrradianceMaterialLayout(renderer, { hasBaseMap: true, hasHeight, hasDetail, hasLightMap, layerCount: layerUploads.length })
+    : getOrCreateLayerMaterialLayout(renderer, { hasHeight, hasDetail, hasLightMap, layerCount: layerUploads.length });
   const entries = baseMapEntries(renderer, uploads, parametersBuffer);
   if (hasHeight) {
     entries.push({ binding: HEIGHT_MAP_TEXTURE_BINDING, resource: (heightUpload?.texture ?? renderer.whiteTexture).createView() });
@@ -99,6 +107,7 @@ function createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, { hei
       { binding: LAYER_MAP_FIRST_BINDING + slot * 2 + 1, resource: upload?.sampler ?? renderer.baseSampler },
     );
   });
+  if (irradianceUpload) entries.push(...irradianceGridBindEntries(irradianceUpload));
   return { bindGroup: renderer.device.createBindGroup({ layout, entries }), layout };
 }
 
@@ -107,8 +116,15 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   const usesGlassMaps = Boolean(renderer.layouts?.glassMaterialBindGroupLayout)
     && (material?.transmission > 0 || material?.tag === 'liquid' || material?.tag === 'foam');
   const hasAuxMap = Boolean(material?.aovMap || material?.transmissionMap);
+  const irradianceUpload = material?.irradianceGrid && !usesGlassMaps
+    ? uploadWebGpuIrradianceGrid(renderer, material.irradianceGrid)
+    : null;
+  const irradianceBytes = irradianceUpload?.bytes ?? 0;
   if (material?.layers) {
-    const splatBinding = renderer.splatModule.createWebGpuSplatBinding(renderer, material, uploadMap);
+    const splatExtra = irradianceUpload
+      ? { layoutEntries: irradianceGridLayoutEntries(), bindEntries: irradianceGridBindEntries(irradianceUpload) }
+      : null;
+    const splatBinding = renderer.splatModule.createWebGpuSplatBinding(renderer, material, uploadMap, splatExtra);
     return {
       bindGroup: renderer.defaultMaterialBindGroup,
       litMaterialBindGroup: splatBinding.bindGroup,
@@ -120,8 +136,9 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
       hasHeight: false,
       hasDetail: false,
       hasLightMap: false,
+      hasIrradianceGrid: Boolean(irradianceUpload),
       splat: true,
-      splatBytes: splatBinding.bytes,
+      splatBytes: splatBinding.bytes + irradianceBytes,
     };
   }
   const layerFlags = layerFeatureFlags(material);
@@ -134,10 +151,26 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     const auxSource = hasAuxMap
       ? { uploads: Array(MATERIAL_MAP_COUNT).fill(null), parametersBuffer: renderer.defaultMaterialParameters, heightUpload: null, detailUpload: null, lightUpload: null }
       : null;
+    let litMaterialBindGroup = null;
+    let litMaterialLayout = null;
+    if (irradianceUpload) {
+      litMaterialLayout = getOrCreateIrradianceMaterialLayout(renderer, {
+        hasBaseMap: needsBaseMapStream,
+        hasHeight: false,
+        hasDetail: false,
+        hasLightMap: false,
+        layerCount: 0,
+      });
+      const entries = needsBaseMapStream
+        ? baseMapEntries(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)
+        : [];
+      entries.push(...irradianceGridBindEntries(irradianceUpload));
+      litMaterialBindGroup = renderer.device.createBindGroup({ layout: litMaterialLayout, entries });
+    }
     return {
       bindGroup: renderer.defaultMaterialBindGroup,
-      litMaterialBindGroup: null,
-      litMaterialLayout: null,
+      litMaterialBindGroup,
+      litMaterialLayout,
       glassBindGroup,
       auxSource,
       hasMaterialMaps: needsBaseMapStream,
@@ -145,7 +178,9 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
       hasHeight: false,
       hasDetail: false,
       hasLightMap: false,
+      hasIrradianceGrid: Boolean(irradianceUpload),
       splat: false,
+      splatBytes: irradianceBytes,
     };
   }
   const descriptors = materialMapDescriptors(material);
@@ -166,7 +201,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     || layerEntries.some(([, descriptor]) => descriptor?.uvChannel === 1);
   let litMaterialBindGroup = null;
   let litMaterialLayout = null;
-  if (layerEntries.length > 0) {
+  if (layerEntries.length > 0 || irradianceUpload) {
     const layerUploads = layerEntries.map(([name, descriptor]) => uploadMap(descriptor, name === 'clearcoatNormalTexture'));
     const built = createLayerMaterialBindGroup(renderer, uploads, parametersBuffer, {
       heightUpload,
@@ -176,6 +211,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
       hasHeight,
       hasDetail,
       hasLightMap,
+      irradianceUpload,
     });
     litMaterialBindGroup = built.bindGroup;
     litMaterialLayout = built.layout;
@@ -192,6 +228,8 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
     hasDetail,
     // The light map pipeline already binds the second UV stream. Its radiance flag stays off without a bake.
     hasLightMap,
+    hasIrradianceGrid: Boolean(irradianceUpload),
     splat: false,
+    splatBytes: irradianceBytes,
   };
 }

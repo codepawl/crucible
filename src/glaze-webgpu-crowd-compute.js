@@ -10,15 +10,31 @@ function pipelineFor(device, transform) {
 @group(0) @binding(4) var<storage, read_write> normal: array<f32>;
 @compute @workgroup_size(64)
 fn animate(@builtin(global_invocation_id) index: vec3<u32>) {
-  let i = index.x * 3u;
-  if (i >= u32(actor.z)) { return; }
+  let offset = index.x * 3u;
+  if (offset >= u32(actor.z)) { return; }
   ${transform.wgsl}
-  let p = pose * vec4<f32>(base[i], base[i+1u], base[i+2u], 1.0);
-  let j = i + u32(actor.z);
-  let n = pose * vec4<f32>(base[j], base[j+1u], base[j+2u], 0.0);
+  let transformedPosition = pose * vec4<f32>(base[offset], base[offset + 1u], base[offset + 2u], 1.0);
+  let normalOffset = offset + u32(actor.z);
+  let localNormal = vec3<f32>(base[normalOffset], base[normalOffset + 1u], base[normalOffset + 2u]);
+  let column0 = pose[0].xyz;
+  let column1 = pose[1].xyz;
+  let column2 = pose[2].xyz;
+  let cofactor = mat3x3<f32>(
+    cross(column1, column2),
+    cross(column2, column0),
+    cross(column0, column1),
+  );
+  let determinant = dot(column0, cofactor[0]);
+  let rawNormal = select(
+    (pose * vec4<f32>(localNormal, 0.0)).xyz,
+    (cofactor * localNormal) / determinant,
+    abs(determinant) > 1e-12,
+  );
+  let normalLength = length(rawNormal);
+  let transformedNormal = select(localNormal, rawNormal / normalLength, normalLength > 1e-8);
   for (var axis = 0u; axis < 3u; axis++) {
-    position[i + axis] = p[axis];
-    normal[i + axis] = n[axis];
+    position[offset + axis] = transformedPosition[axis];
+    normal[offset + axis] = transformedNormal[axis];
   }
 }` });
   return device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'animate' } });
@@ -73,15 +89,19 @@ export function computeCrowd(renderer, batch, transform, time, slot, encoder) {
   pass.dispatchWorkgroups(Math.ceil(positions.length / 192));
   pass.end();
   // Contact ranking runs synchronously. Mirror just the local joint on the CPU
-  // to avoid reading the GPU vertex buffer back before recording the frame.
-  const matrix = data.slice(start, start + 16);
-  for (let i = 0; i < 3; i++) matrix[12 + i] += time * transform.velocity[i] + slot * transform.spacing[i];
-  mat4.multiply(matrix, part.matrix, matrix);
-  const world = batch.crowdPose ??= new Float32Array(positions.length);
-  const point = vec3.create();
-  for (let i = 0; i < positions.length; i += 3) {
-    vec3.set(point, positions[i], positions[i + 1], positions[i + 2]);
-    world.set(vec3.transformMat4(point, point, matrix), i);
+  // only when a depth flush mode needs posed world triangles.
+  if (renderer.frameFlush?.mode) {
+    const matrix = data.slice(start, start + 16);
+    for (let axis = 0; axis < 3; axis++) matrix[12 + axis] += time * transform.velocity[axis] + slot * transform.spacing[axis];
+    mat4.multiply(matrix, part.matrix, matrix);
+    const world = batch.crowdPose instanceof Float32Array ? batch.crowdPose : (batch.crowdPose = new Float32Array(positions.length));
+    const point = vec3.create();
+    for (let offset = 0; offset < positions.length; offset += 3) {
+      vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
+      world.set(vec3.transformMat4(point, point, matrix), offset);
+    }
+  } else {
+    batch.crowdPose = true;
   }
   if (batch.castShadow || batch.castsTintedShadow) renderer.shadowsDirty = true;
 }

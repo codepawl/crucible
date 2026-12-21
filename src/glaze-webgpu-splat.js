@@ -339,10 +339,10 @@ export function splatShaderParts(vertexColors) {
 }
 
 /** Creates the Group 2 bind group layout for splat terrain batches. */
-export function createSplatBindGroupLayout(device) {
+export function createSplatBindGroupLayout(device, extraEntries = []) {
   const stage = gpuShaderStageFlags();
   return device.createBindGroupLayout({
-    label: 'glaze-webgpu-splat-material-layout',
+    label: extraEntries.length ? 'glaze-webgpu-splat-irradiance-layout' : 'glaze-webgpu-splat-material-layout',
     entries: [
       { binding: 0, visibility: stage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 1, visibility: stage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -353,6 +353,7 @@ export function createSplatBindGroupLayout(device) {
       { binding: 6, visibility: stage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 7, visibility: stage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 8, visibility: stage.FRAGMENT, sampler: { type: 'filtering' } },
+      ...extraEntries,
     ],
   });
 }
@@ -399,9 +400,11 @@ export function packSplatUniformFloats(material, hasEmissiveMap = false) {
 }
 
 /** Uploads the 3 splat texture arrays, optional mask/emissive maps and uniform buffer, returning a cached Group 2 bind group. */
-export function createWebGpuSplatBinding(renderer, material, uploadMap) {
+export function createWebGpuSplatBinding(renderer, material, uploadMap, extra = null) {
   const device = renderer.device;
-  const layout = renderer.layouts.splatMaterialBindGroupLayout ??= createSplatBindGroupLayout(device);
+  const layout = extra
+    ? (renderer.layouts.splatIrradianceBindGroupLayout ??= createSplatBindGroupLayout(device, extra.layoutEntries))
+    : (renderer.layouts.splatMaterialBindGroupLayout ??= createSplatBindGroupLayout(device));
   const cache = renderer.splatBindingCache ??= new Map();
   const maxTextureSize = device.limits?.maxTextureDimension2D ?? 8192;
   const size = resolveSplatSize(material, maxTextureSize);
@@ -450,6 +453,7 @@ export function createWebGpuSplatBinding(renderer, material, uploadMap) {
       { binding: 6, resource: { buffer: uniformBuffer } },
       { binding: 7, resource: (emissiveUpload?.texture ?? renderer.whiteTexture).createView() },
       { binding: 8, resource: emissiveUpload?.sampler ?? renderer.baseSampler },
+      ...(extra ? extra.bindEntries : []),
     ],
   });
   return { bindGroup, layout, bytes: arrayResources.bytes, hasEmissiveMap: Boolean(emissiveUpload) };
