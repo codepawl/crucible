@@ -22,7 +22,7 @@ function morphedPositions(part) {
 
 export function worldPositionsOf(part, dualSkin) {
   const { geometry, matrix, skin } = part;
-  let positions = part.morph && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
+  let positions = part.morph?.weights?.length && geometry.morphTargets ? morphedPositions(part) : geometry.positions;
   if (skin?.jointMatrices && geometry.skinIndices && geometry.skinWeights) {
     if (!dualSkin) return skinnedWorldPositions({ ...geometry, positions }, matrix, skin.jointMatrices);
     positions = dualSkin({ ...geometry, positions, normals: undefined }, skin.jointMatrices).positions;

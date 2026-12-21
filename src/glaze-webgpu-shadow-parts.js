@@ -4,7 +4,7 @@
 import { CLIP_BINDING } from './glaze-webgpu-clip-planes.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { InstanceSelection, extractFrustumPlanes, selectInstances } from './render-culling.js';
-import { WEBGPU_INSTANCE_FLOATS, alignBytes4, gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { ASSEMBLY_INSTANCE_OFFSET, WEBGPU_INSTANCE_FLOATS, alignBytes4, gpuBufferUsageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { createWebGpuTintShadowPipeline } from './glaze-webgpu-pipelines.js';
 
 /** Most shadow passes one frame records: the sun map, or one pass for each of up to four cascade slices. */
@@ -86,7 +86,7 @@ export class WebGpuShadowLevels {
    * and a known map size the level follows the world size of one texel, so a tree far smaller than a texel uses its coarsest level.
    * Without culling the whole batch draws as it is. Returns the draw calls.
    */
-  draw(pass, batch, { lightMatrix, resolution, slot, culling, pixelError, withUv }) {
+  draw(pass, batch, { lightMatrix, resolution, slot, culling, pixelError, withUv, assemblyAmount = 0 }) {
     const options = { withNormal: false, withUv };
     const instanceCount = batch.instanceCount;
     if (!culling || slot >= SHADOW_PASS_SLOTS) return this.drawEverything(pass, batch, options);
@@ -98,6 +98,7 @@ export class WebGpuShadowLevels {
     const selection = selectInstances(this.selection, {
       instanceData: batch.instanceData, instanceCount, stride: WEBGPU_INSTANCE_FLOATS, bounds: batch.bounds,
       levelErrors: selectsLevels ? this.levelErrors : [0], planes, viewProjection: lightMatrix, pixelsPerUnit: texelsPerUnit, pixelError,
+      assemblyAmount, assemblyOffsetSlot: ASSEMBLY_INSTANCE_OFFSET, assemblyDetailSlot: ASSEMBLY_INSTANCE_OFFSET + 4,
     });
     if (selection.visibleCount === 0) return 0;
     if (selection.isEverything) return this.drawEverything(pass, batch, options);

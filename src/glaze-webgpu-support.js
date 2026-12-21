@@ -554,7 +554,6 @@ export function webGpuDepthRefusal(parts, mode) {
   if (!mode) return null;
   let triangles = 0;
   for (const part of parts) {
-    if ((part?.skin && !part.skin.jointMatrices) || (part?.morph && !part.morph.weights) || (part?.crowd && !sampledCrowd(part)) || part?.assembly) return 'deformed depth modes require WebGL2 (#4363)';
     const material = part?.material;
     if (material?.transmission > 0 || material?.alphaMode === 'blend' || material?.alphaMode === 'add') {
       triangles += (part.geometry?.indices?.length ?? 0) / 3;

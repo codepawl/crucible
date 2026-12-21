@@ -67,7 +67,6 @@ export function isValidAssembly(value) {
 export function assemblyRefusal(part) {
   if (!part?.assembly) return null;
   if (!isValidAssembly(part.assembly)) return 'assembly needs finite offset and detailOffset vectors (#4363)';
-  if (part.lods?.length || part.shadowLods?.length) return 'assembly with lods or shadowLods requires WebGL2 (#4363)';
   return null;
 }
 

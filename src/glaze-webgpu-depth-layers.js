@@ -7,11 +7,16 @@ import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { WEBGPU_WETNESS_SHADER } from './glaze-webgpu-wetness-wgsl.js';
 import { layerPlan } from './glaze-webgpu-layer-plan.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { glassBatchOpacity } from './glaze-webgpu-glass.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 
 function volume(batch) {
   return batch.glass && batch.parts[0].material.thickness > 0;
+}
+
+function glassCovering(batch) {
+  return Boolean(batch.glass && glassBatchOpacity(batch.parts[0].material) < 1);
 }
 
 // Alternate depth attachments, far to near. Search and replay read the same sample index.
@@ -30,9 +35,9 @@ function layerSource(renderer, batch, block, rows, compact) {
   const multisample = renderer.samples > 1;
   const reversed = Boolean(renderer.reversedDepth);
   const source = createWebGpuOpaqueShader({
-    ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.hasDetail,
+    ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.glass ? false : batch.hasDetail,
     wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
-    cascades: renderer.cascadeShader, height: batch.hasHeight ? renderer.heightShader : null,
+    cascades: renderer.cascadeShader, height: batch.glass ? null : (batch.hasHeight ? renderer.heightShader : null),
     compositeMode: batch.compositeMode, clip: renderer.clip.enabled, reversedDepth: reversed, retro: batch.retro, hair: batch.hair,
     water: batch.water ? renderer.waterModule.waterShaderParts({ surface: batch.water.surface, cascaded: Boolean(renderer.cascadeShader) }) : null,
   }) + (batch.glass ? renderer.glassModule.refractiveShader(renderer.glassModule.GLASS_WGSL, volume(batch), batch.hasBaseMap, renderer.clip.enabled, compact, batch.hasLightMap, reversed) : '');
@@ -94,7 +99,11 @@ fn replayLayer(${input}${sample}) -> @location(0) vec4<f32> {
 }
 
 function layerBlend(batch) {
-  if (batch.glass) return undefined;
+  if (batch.glass) {
+    if (!glassCovering(batch)) return undefined;
+    const factor = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+    return { color: factor, alpha: factor };
+  }
   const add = batch.alphaMode === 'add';
   const factor = { srcFactor: add ? 'src-alpha' : 'one', dstFactor: add ? 'one' : 'one-minus-src-alpha', operation: 'add' };
   return { color: factor, alpha: factor };
@@ -218,14 +227,14 @@ export class WebGpuDepthLayers {
   prepare(batch, glass, encoder) {
     const renderer = this.renderer;
     batch = poseLayer(this, encoder, batch);
-    const key = (batch.groundDetail ? 'ground:' : '') + (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
+    const key = (batch.groundDetail ? 'ground:' : '') + (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + (glassCovering(batch) ? 'cover:' : '') + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
     if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued));
     const pipelines = this.pipelines.get(key);
     const resources = [];
     if (batch.glass) {
       const state = glass.stateFor(batch);
       const uniforms = renderer.glassModule.packGlassUniforms(glass.uniformScratch, batch.parts[0].material);
-      if (this.compact) uniforms[7] = renderer.rayShells?.get(batch.parts[0]) ?? 0;
+      uniforms[8] = this.compact ? (renderer.rayShells?.get(batch.parts[0]) ?? 0) : 0;
       renderer.device.queue.writeBuffer(state.buffer, 0, uniforms);
       resources.push({ buffer: state.buffer }, glass.sampleView, glass.sampler);
     }

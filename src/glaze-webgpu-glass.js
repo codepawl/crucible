@@ -33,19 +33,21 @@ export function glassShadowTransmission(material) {
   return material.transmission * (1 - reflectance);
 }
 
+/** Batch coverage matching WebGL2's batch.opacity for blended/masked transmissive glass. */
+export function glassBatchOpacity(material) {
+  const alphaMode = material?.alphaMode ?? 'opaque';
+  if (alphaMode === 'mask' || (alphaMode === 'blend' && material?.transmission > 0)) {
+    return (material.opacity ?? 1) + (material.opacityBias ?? 0);
+  }
+  return 1;
+}
+
 /**
  * The reasons a part's transmission fields keep the scene on WebGL2, or an empty list.
- * Standard WebGPU now draws full glass, liquid and foam parity; layered depth modes still stay on WebGL2 for height/detail
- * maps or blended glass coverage.
+ * Both standard WebGPU and layered depth modes draw full glass, liquid and foam parity within the 16-texture limit.
  */
-export function webGpuGlassRefusals(part, layered = false) {
-  const material = part?.material;
-  if (!material || typeof material !== 'object') return [];
-  if (!layered || !isWebGpuGlass(material)) return [];
-  const reasons = [];
-  if ((material.alphaMode ?? 'opaque') !== 'opaque') reasons.push('transmission with alphaMode mask or blend in depth modes requires WebGL2 (#4363)');
-  if (material.heightMap || material.detailNormalMap) reasons.push('transmission with texture maps requires WebGL2 (#4363)');
-  return reasons;
+export function webGpuGlassRefusals() {
+  return [];
 }
 
 /** Standard glass, liquid and foam draw across hdr/non-hdr, samples 1/4, shading full/light and clipPlanes. */

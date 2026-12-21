@@ -254,6 +254,30 @@ test('swaying foliage is culled and given shadow levels, with a bound that grows
   assert.equal(select(4), 1);
 });
 
+test('assembly parts are cullable with lods and shadowLods and shift bounds by assemblyAmount (#4363)', () => {
+  const geometry = sphere(24, 12);
+  const coarse = box(0, 1);
+  const lods = [{ geometry, error: 0 }, { geometry: coarse, error: 0.05 }];
+  const assembled = rigidPart('exploded', geometry, [0, 0, 4], {
+    assembly: { offset: [0, 0, -60], detailOffset: [0, 0, -40] },
+    lods,
+    shadowLods: lods,
+  });
+  const { renderer, batch } = drawingRenderer([assembled]);
+  assert.equal(batch.cullable, true);
+  assert.equal(batch.shadowLevels.levelGeometries[1], coarse);
+  const { projection, viewProjection, planes } = cameraMatrices([0, 0, 10]);
+  renderer.viewProjection = viewProjection;
+  renderer.projection = projection;
+  renderer.frustumPlanes = planes;
+  renderer.assemblyAmount = 0;
+  assert.deepEqual([...renderer.selectBatchInstances(batch).counts], [1, 0], 'close at rest selects level 0');
+  renderer.assemblyAmount = 0.5;
+  assert.deepEqual([...renderer.selectBatchInstances(batch).counts], [0, 1], 'exploded mid-distance selects coarse level');
+  renderer.assemblyAmount = 1;
+  assert.deepEqual([...renderer.selectBatchInstances(batch).counts], [0, 0], 'exploded past far plane is frustum-culled');
+});
+
 test('an instance wholly under belowHeight is culled and one that reaches above it stays', () => {
   const positions = [[0, -3, 0], [1, 0.5, 0], [-1, -0.5, 0]];
   assert.equal(selectionFor(positions).visibleCount, 3);

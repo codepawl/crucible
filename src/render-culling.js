@@ -141,16 +141,27 @@ function belowMirror(y, plane, matrix, offset, halfSize, padding) {
  * world units, for vertices that move away from their geometry (wind sway). `belowHeight` drops an instance whose sphere lies wholly under
  * that world height, and `minimumPixelRadius` one whose sphere covers a smaller radius than that on screen (the water mirror uses both).
  */
-export function selectInstances(selection, { instanceData, instanceCount, stride, bounds, margin = 0, levelErrors, planes, viewProjection, pixelsPerUnit, pixelError = DEFAULT_LOD_PIXEL_ERROR, belowHeight = -Infinity, minimumPixelRadius = 0 }) {
+export function selectInstances(selection, { instanceData, instanceCount, stride, bounds, margin = 0, levelErrors, planes, viewProjection, pixelsPerUnit, pixelError = DEFAULT_LOD_PIXEL_ERROR, belowHeight = -Infinity, minimumPixelRadius = 0, assemblyAmount = 0, assemblyOffsetSlot = -1, assemblyDetailSlot = -1 }) {
   selection.counts.fill(0);
   selection.visibleCount = 0;
   const hasLevels = levelErrors.length > 1;
   const [centerX, centerY, centerZ] = bounds.center;
+  const applyAssembly = assemblyAmount > 0 && assemblyOffsetSlot >= 0;
+  let detailAmount = 0;
+  if (applyAssembly) {
+    const detailProgress = Math.max(0, Math.min(1, (assemblyAmount - 0.3) / 0.7));
+    detailAmount = detailProgress * detailProgress * (3 - 2 * detailProgress);
+  }
   for (let index = 0; index < instanceCount; index++) {
     const offset = index * stride;
-    const x = instanceData[offset] * centerX + instanceData[offset + 4] * centerY + instanceData[offset + 8] * centerZ + instanceData[offset + 12];
-    const y = instanceData[offset + 1] * centerX + instanceData[offset + 5] * centerY + instanceData[offset + 9] * centerZ + instanceData[offset + 13];
-    const z = instanceData[offset + 2] * centerX + instanceData[offset + 6] * centerY + instanceData[offset + 10] * centerZ + instanceData[offset + 14];
+    let x = instanceData[offset] * centerX + instanceData[offset + 4] * centerY + instanceData[offset + 8] * centerZ + instanceData[offset + 12];
+    let y = instanceData[offset + 1] * centerX + instanceData[offset + 5] * centerY + instanceData[offset + 9] * centerZ + instanceData[offset + 13];
+    let z = instanceData[offset + 2] * centerX + instanceData[offset + 6] * centerY + instanceData[offset + 10] * centerZ + instanceData[offset + 14];
+    if (applyAssembly) {
+      x += instanceData[offset + assemblyOffsetSlot] * assemblyAmount + (assemblyDetailSlot >= 0 ? instanceData[offset + assemblyDetailSlot] * detailAmount : 0);
+      y += instanceData[offset + assemblyOffsetSlot + 1] * assemblyAmount + (assemblyDetailSlot >= 0 ? instanceData[offset + assemblyDetailSlot + 1] * detailAmount : 0);
+      z += instanceData[offset + assemblyOffsetSlot + 2] * assemblyAmount + (assemblyDetailSlot >= 0 ? instanceData[offset + assemblyDetailSlot + 2] * detailAmount : 0);
+    }
     const worldScale = largestColumnLength(instanceData, offset);
     const reach = bounds.radius * worldScale + margin;
     const padding = margin + 1e-5 * (1 + reach + Math.abs(x) + Math.abs(y) + Math.abs(z));

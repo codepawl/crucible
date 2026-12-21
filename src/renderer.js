@@ -691,7 +691,7 @@ function isCullable(parts) {
   if (first.skin || first.morph) return false;
   if (UNBOUNDED_TAGS.has(first.material.tag)) return false;
   if (renderPass(first.material) !== 'opaque' || isTranslucentMode(materialAlphaState(first.material)[0])) return false;
-  return parts.every(part => !part.assembly || part.crowd);
+  return true;
 }
 
 /** Whether a part may take `lods`: rigid or swaying and opaque, without assembly motion (the parts that culling can choose levels for). */
@@ -1789,7 +1789,7 @@ export class CrucibleRenderer {
   selectBatchInstances(batch) {
     if (!this.culling || !batch.cullable) return null;
     return selectInstances(batch.selection, {
-      instanceData: batch.instanceData, instanceCount: batch.instanceCount, stride: INSTANCE_STRIDE, bounds: batch.bounds, margin: batch.swayReach * Math.abs(this.windState.strength),
+      instanceData: batch.instanceData, instanceCount: batch.instanceCount, stride: INSTANCE_STRIDE, bounds: batch.bounds, margin: batch.swayReach * Math.abs(this.windState.strength), assemblyAmount: this.assemblyAmount ?? 0, assemblyOffsetSlot: 32, assemblyDetailSlot: 35,
       levelErrors: batch.levelErrors, planes: this.frustumPlanes, viewProjection: this.viewProjection,
       pixelsPerUnit: this.canvas.height / 2 * this.projection[5], pixelError: this.lodPixelError * (this.mirrorCulling?.lodScale ?? 1),
       belowHeight: this.mirrorCulling?.belowHeight, minimumPixelRadius: this.mirrorCulling?.minimumPixelRadius,
@@ -2290,7 +2290,7 @@ export class CrucibleRenderer {
     // Texels per world unit along the map's x axis; an orthographic matrix has depth 1 everywhere.
     const texelsPerUnit = selectsLevels ? Math.hypot(lightMatrix[0], lightMatrix[4], lightMatrix[8]) * resolution / 2 : 0;
     return selectInstances(levelSet.selection, {
-      instanceData: batch.instanceData, instanceCount: batch.instanceCount, stride: INSTANCE_STRIDE, bounds: batch.bounds, margin: batch.swayReach * Math.abs(this.windState.strength),
+      instanceData: batch.instanceData, instanceCount: batch.instanceCount, stride: INSTANCE_STRIDE, bounds: batch.bounds, margin: batch.swayReach * Math.abs(this.windState.strength), assemblyAmount: this.assemblyAmount ?? 0, assemblyOffsetSlot: 32, assemblyDetailSlot: 35,
       levelErrors: selectsLevels ? levelSet.levelErrors : [0], planes, viewProjection: lightMatrix,
       pixelsPerUnit: texelsPerUnit, pixelError: this.lodPixelError,
     });

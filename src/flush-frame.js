@@ -1,5 +1,6 @@
 // Waves can rewrite their index buffer on every seek. Wind and swell run even without a seek. Measure those
 // faces at draw time and split the existing index stream into runs, without changing the live mesh or its VAO.
+import { assemblyOffset } from './assembly.js';
 import { depthLayerOf, flushOrderOf, frameFlushes, MAXIMUM_FLUSH_RANK } from './depth-layer.js';
 import { combinedBounds, drawnRanks, nearBox, POSE_BUDGET, selectContacts } from './flush-contacts.js';
 import { resolveFlushSteps } from './flush-resolve.js';
@@ -69,9 +70,11 @@ export function framePositions(part, frame, heading, environment) {
   const first = water(0.8);
   const second = water(1);
   const expansion = 0.03 + (frame.explosionProgress ?? 1) * 0.97;
+  const assembled = part.assembly ? assemblyOffset(part, frame.assemblyAmount ?? 0) : null;
   for (let offset = 0, uv = 0; offset < positions.length; offset += 3, uv += 2) {
     for (let axis = 0; axis < 3; axis++) {
-      const value = matrix[axis] * positions[offset] + matrix[4 + axis] * positions[offset + 1] + matrix[8 + axis] * positions[offset + 2] + matrix[12 + axis];
+      let value = matrix[axis] * positions[offset] + matrix[4 + axis] * positions[offset + 1] + matrix[8 + axis] * positions[offset + 2] + matrix[12 + axis];
+      if (assembled) value += assembled[axis];
       out[offset + axis] = tag === 'fire' || tag === 'smoke' ? (environment.explosionCenter?.[axis] ?? 0) * (1 - expansion) + expansion * value : value;
     }
     if (wind) wind(out, offset, positions, uvs?.[uv] ?? missingUv, uvs?.[uv + 1] ?? missingUv, tag === 'grass');

@@ -52,7 +52,8 @@ test('support check allows armor, hair, fire, smoke, retro, inspection, explosio
 
   assert.deepEqual(supportsWebGpuGlazeScene([part({}, { assembly: { offset: [0, 1, 0], detailOffset: [0, 0.5, 0] } })]).reasons, []);
   assert.equal(supportsWebGpuGlazeScene([part({}, { assembly: { offset: [NaN, 0, 0] } })]).supported, false);
-  assert.equal(supportsWebGpuGlazeScene([part({}, { assembly: { offset: [0, 1, 0] }, lods: [{ geometry, error: 0 }] })]).supported, false);
+  assert.deepEqual(supportsWebGpuGlazeScene([part({}, { assembly: { offset: [0, 1, 0] }, lods: [{ geometry, error: 0 }, { geometry, error: 0.2 }] })]).reasons, []);
+  assert.deepEqual(supportsWebGpuGlazeScene([part({}, { assembly: { offset: [0, 1, 0] }, shadowLods: [{ geometry, error: 0 }, { geometry, error: 0.2 }] })]).reasons, []);
 
   assert.deepEqual(supportsWebGpuGlazeFrame({
     ...frame,
@@ -144,6 +145,42 @@ test('WebGPUGlazeRenderer uploads armor/inspection/explosion/assembly uniforms a
     // Changing retro on a part throws like WebGL2.
     assert.throws(() => renderer.updateParts([assembled, hairPart, part({ retro: { vertexSnap: [320, 240] } })]), /Retro changes require a new renderer/);
 
+    renderer.dispose();
+  });
+});
+
+test('WebGPUGlazeRenderer applies assembly offset to lods and shadowLods selection (#4363)', async () => {
+  await withMockRenderer(async (mock) => {
+    const coarse = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      uvs: new Float32Array([0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const fine = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    };
+    const lods = [{ geometry: fine, error: 0 }, { geometry: coarse, error: 0.1 }];
+    const assembledLod = part({}, {
+      geometry: fine,
+      assembly: { offset: [0, 0, -40], detailOffset: [0, 0, -20] },
+      lods,
+      shadowLods: lods,
+    });
+    const renderer = await createWebGpuGlazeRenderer(mock.canvas, [assembledLod], {
+      ground: false,
+      culling: true,
+      lodPixelError: 1,
+    });
+    // At assemblyAmount 0 the part is close to the camera and draws the fine level (2 triangles).
+    renderer.render({ ...frame, assemblyAmount: 0 });
+    assert.equal(renderer.stats.trianglesDrawn, 2);
+    // At assemblyAmount 1 the assembly offset shifts the part far away so LOD 1 (1 triangle) is chosen.
+    renderer.render({ ...frame, assemblyAmount: 1 });
+    assert.equal(renderer.stats.trianglesDrawn, 1);
     renderer.dispose();
   });
 });
