@@ -1,3 +1,4 @@
+import { assemblyOffset } from './assembly.js';
 import { waveReader } from './flush-glass-work-gl.js';
 import { crowdFeedback } from './flush-crowd-feedback.js';
 import { cachedGlassTree } from './flush-glass-tree.js';
@@ -13,6 +14,19 @@ import { DEFORMING_TAGS } from './flush-search.js';
 import { isLiveGeometry } from './live-geometry.js';
 
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+function withAssemblyOffset(positions, part, frame) {
+  if (!part.assembly || !positions) return positions;
+  const shift = assemblyOffset(part, frame.assemblyAmount ?? 0);
+  if (shift[0] === 0 && shift[1] === 0 && shift[2] === 0) return positions;
+  const shifted = Float32Array.from(positions);
+  for (let offset = 0; offset < shifted.length; offset += 3) {
+    shifted[offset] += shift[0];
+    shifted[offset + 1] += shift[1];
+    shifted[offset + 2] += shift[2];
+  }
+  return shifted;
+}
 
 function measuredViews(renderer, frame, environment, measure, accurate, notes) {
   let remaining = accurate ? 786432 : 49152;
@@ -30,14 +44,14 @@ function measuredViews(renderer, frame, environment, measure, accurate, notes) {
         const count = geometry.positions.length / 3;
         let positions;
         if (count <= remaining || captured) {
-          if (part.crowd) positions = batch.crowdPose ?? sampleCrowd(part, frame);
-          else if (!part.assembly && !shader) {
-            positions = measure?.(part);
-            if (!positions && renderer.device) {
+          if (part.crowd) positions = withAssemblyOffset(batch.crowdPose ?? sampleCrowd(part, frame), part, frame);
+          else if (!shader) {
+            positions = !part.assembly ? measure?.(part) : null;
+            if (!positions && (renderer.device || part.assembly)) {
               const dual = part.skin?.preserveVolume || part.skin?.mode === 2;
-              positions = worldPositionsOf(part, dual ? skinPositionsDualQuaternion : undefined);
+              positions = withAssemblyOffset(worldPositionsOf(part, dual ? skinPositionsDualQuaternion : undefined), part, frame);
             }
-          } else if (!part.assembly && !part.skin && !part.morph) positions = framePositions(part, frame, renderer.windHeading ?? 0, environment);
+          } else if (!part.skin && !part.morph) positions = framePositions(part, frame, renderer.windHeading ?? 0, environment);
           if (positions) remaining -= count;
           else if (!renderer.device && (captured || count * batch.instanceCount <= remaining)) {
             if (!captured) {
@@ -238,8 +252,12 @@ export function activateDepthMode(parts, mode, report = () => {}, measure, exact
           if (!(source.material.transmission > 0) || seen.has(source) || source.visible === false || source.visibility?.visible === false) continue;
           seen.add(source);
           const { geometry, matrix, skin, morph } = source;
-          if (skin || morph) {
-            const positions = worldPositionsOf(source, skin?.preserveVolume || skin?.mode === 2 ? skinPositionsDualQuaternion : undefined);
+          if (source.crowd) {
+            const positions = withAssemblyOffset(batch.crowdPose ?? sampleCrowd(source, frame), source, frame);
+            if (positions) rays.push({ source, matrix: IDENTITY, geometry: { ...geometry, positions } });
+            else rays.push({ source, matrix, geometry: isLiveGeometry(geometry) ? { ...geometry } : geometry });
+          } else if (skin || morph || source.assembly) {
+            const positions = withAssemblyOffset(worldPositionsOf(source, skin?.preserveVolume || skin?.mode === 2 ? skinPositionsDualQuaternion : undefined), source, frame);
             rays.push({ source, matrix: IDENTITY, geometry: { ...geometry, positions } });
           } else rays.push({ source, matrix, geometry: isLiveGeometry(geometry) ? { ...geometry } : geometry });
         }

@@ -57,14 +57,8 @@ export function partScale(matrix) {
   return (columnLength(0) + columnLength(1) + columnLength(2)) / 3;
 }
 
-/** Batch coverage matching WebGL2's batch.opacity for blended/masked transmissive glass. */
-export function glassBatchOpacity(material) {
-  const alphaMode = material?.alphaMode ?? 'opaque';
-  if (alphaMode === 'mask' || (alphaMode === 'blend' && material?.transmission > 0)) {
-    return (material.opacity ?? 1) + (material.opacityBias ?? 0);
-  }
-  return 1;
-}
+import { glassBatchOpacity } from './glaze-webgpu-glass.js';
+export { glassBatchOpacity };
 
 /** Packs one draw's LiquidUniforms block into `target` at float offset `offset`. */
 export function packLiquidUniforms(target, offset, {

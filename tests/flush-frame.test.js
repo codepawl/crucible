@@ -80,6 +80,10 @@ test('wind, swell and expansion follow the vertex shader and loop clock', () => 
     part.material.tag = tag;
     assert.deepEqual(sample(0, { explosionProgress: 0 }).slice(0, 3), new Float32Array([0.97, 0.97, 0]));
   }
+  part.material.tag = 'surface';
+  part.assembly = { offset: [1, 2, -3], detailOffset: [0, 1, 0] };
+  const exploded = sample(0, { assemblyAmount: 1 });
+  assert.ok(Math.abs(exploded[0] - 1) < 1e-6 && Math.abs(exploded[1] - 3) < 1e-6 && Math.abs(exploded[2] + 3) < 1e-6);
 });
 
 test('a selected instance keeps its object number and only its own contacts', () => {

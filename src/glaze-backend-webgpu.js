@@ -22,7 +22,7 @@ import { loadWebGpuGlassModule, requireWebGpuGlassModule, webGpuBatchShadowFlags
 import { recordTranslucentDraws, translucentBlendMode } from './glaze-webgpu-translucent.js';
 import { createWebGpuBatchDeformation, createWebGpuDeformationDefaults, disposeWebGpuDeformationDefaults, updateWebGpuBatchDeformation } from './glaze-webgpu-deformation.js';
 import { createWebGpuBasePipelines, createWebGpuBindGroupLayouts, createWebGpuGpuTimer, ensureWebGpuDeformedShadowPipelines, litPipelineKey } from './glaze-webgpu-pipelines.js';
-import { WEBGPU_INSTANCE_FLOATS, alignBytes4, groundPartFor, createBufferWithData, createSolidWhiteFloat16Texture, createSolidWhiteTexture, ensureFloat32Buffer, ensureUint32Indices, gpuBufferUsageFlags, gpuTextureUsageFlags, isMirroredMatrix, packWebGpuInstance, uploadBaseMapTexture } from './glaze-webgpu-resources.js';
+import { ASSEMBLY_INSTANCE_OFFSET, WEBGPU_INSTANCE_FLOATS, alignBytes4, groundPartFor, createBufferWithData, createSolidWhiteFloat16Texture, createSolidWhiteTexture, ensureFloat32Buffer, ensureUint32Indices, gpuBufferUsageFlags, gpuTextureUsageFlags, isMirroredMatrix, packWebGpuInstance, uploadBaseMapTexture } from './glaze-webgpu-resources.js';
 import { MATERIAL_MAP_COUNT, MATERIAL_MAP_PARAMETER_FLOATS, uploadMaterialMapTexture } from './glaze-webgpu-material-maps.js';
 import { attachLightUvs } from './glaze-webgpu-light-map.js';
 import { createMaterialBindGroup, heightShaderFor, loadHeightModule, materialBatchKey, materialBinding } from './glaze-webgpu-material-resources.js';
@@ -1050,7 +1050,7 @@ export class WebGPUGlazeRenderer {
       }
       const withUv = maskMode === 'mask' || batch.canopy > 0;
       if (batch.shadowLevels) {
-        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, pixelError: this.lodPixelError, withUv });
+        drawCalls += batch.shadowLevels.draw(pass, batch, { ...view, culling: this.culling, pixelError: this.lodPixelError, withUv, assemblyAmount: this.assemblyAmount });
         continue;
       }
       drawIndexedGeometry(pass, batch, batch.instanceCount, 0, { withNormal: false, withUv });
@@ -1301,7 +1301,7 @@ export class WebGPUGlazeRenderer {
       opaquePass.setBindGroup(2, batch.litMaterialBindGroup ?? batch.materialBindGroup);
       if (batch.deformed) opaquePass.setBindGroup(3, batch.deform.bindGroup);
 
-      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.hasAssembly || batch.canopy >= 3) {
+      if (!this.culling || batch.deformed || batch.crowdPose || batch.liveGeometry || batch.deepSlot !== undefined || batch.canopy >= 3) {
         opaquePass.setBindGroup(1, batch.water?.identity ?? batch.identityInstanceBindGroup);
         drawCalls += drawIndexedGeometry(opaquePass, batch, batch.instanceCount, 0, litVertexStreams(batch));
         trianglesDrawn += (batch.indexCount / 3) * batch.instanceCount;
@@ -1313,7 +1313,7 @@ export class WebGPUGlazeRenderer {
         instanceData: batch.instanceData,
         instanceCount: batch.instanceCount,
         stride: WEBGPU_INSTANCE_FLOATS,
-        bounds: batch.bounds, margin: swayCullMargin(batch, this),
+        bounds: batch.bounds, margin: swayCullMargin(batch, this), assemblyAmount: this.assemblyAmount, assemblyOffsetSlot: ASSEMBLY_INSTANCE_OFFSET, assemblyDetailSlot: ASSEMBLY_INSTANCE_OFFSET + 4,
         levelErrors: batch.levelErrors,
         planes: this.frustumPlanes,
         viewProjection: this.viewProjection,

@@ -4,6 +4,8 @@ import {
   MATERIAL_MAP_NORMAL_WGSL, MATERIAL_MAP_OCCLUSION_WGSL, MATERIAL_MAP_ROUGHNESS_WGSL, MATERIAL_MAP_SAMPLES_WGSL,
   SECOND_UV_SAMPLES_WGSL, normalUvWgsl,
 } from './glaze-webgpu-material-map-wgsl.js';
+import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
+import { litVertexStreams } from './glaze-webgpu-tangents.js';
 import { FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
 import { gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 import { MARCH_STEPS, REFINE_STEPS, MARCH_REACH_PER_THICKNESS } from './glass-depth-march.js';
@@ -136,7 +138,7 @@ function compactOptics(source) {
   var origin = position;
   var direction = vec3<f32>(0.0);
   if (directBall && rayTree[2].w > 0.0) {
-    let path = throughVolumes(position, view, normal, i32(glass.tint.w) + i32(input.instanceId));
+    let path = throughVolumes(position, view, normal, i32(glass.extra.x) + i32(input.instanceId));
     origin = path.origin;
     direction = path.direction;
     *volumeTint = path.tint;
@@ -151,7 +153,7 @@ function compactOptics(source) {
     origin = sphere.xyz + exitPoint;
     direction = refract(inside, -normalize(exitPoint), ior);
   } else {
-    let shell = u32(glass.tint.w) + input.instanceId;
+    let shell = u32(glass.extra.x) + input.instanceId;
     let back = closestGlassHit(position, inside, false, shell, false);
     if (back.x > 0.0) {
       origin += back.w * inside;
@@ -184,8 +186,6 @@ export function refractiveShader(source, volume, mapped, clipped, compact = fals
     optics = optics.replace('  return vec4<f32>(normalize(input.worldNormal)', clip + '  return vec4<f32>(normalize(input.worldNormal)');
   }
   if (mapped) source = texturedGlass(source, secondUv);
-  // The layer pass always has full coverage. Its spare uniform channel carries the first shell ID.
-  if (compact) source = source.replace('let coverage = glass.tint.a;', 'let coverage = 1.0;');
   const thickness = volume ? `glass.state.z * (length(instance.modelMatrix[0].xyz) + length(instance.modelMatrix[1].xyz) + length(instance.modelMatrix[2].xyz)) / 3.0` : '0.0';
   const uv = volume ? 'transmittedUv(input, normal, viewDirection, thickness, indexOfRefraction, blur, &volumeTint, &outside)' : 'input.clipPosition.xy / sceneSize';
   return (volume ? optics + GLASS_RAYS_WGSL : '') + source.replace(/  let thickness = glass.state.z;[\s\S]+?  let absorption =/, `  let thickness = ${thickness};
@@ -229,11 +229,7 @@ export class WebGpuGlassExits {
       pass.setBindGroup(0, renderer.frameBindGroupFor(batch));
       pass.setBindGroup(1, batch.identityInstanceBindGroup);
       pass.setBindGroup(2, batch.materialBindGroup);
-      pass.setVertexBuffer(0, batch.positionBuffer);
-      pass.setVertexBuffer(1, batch.normalBuffer);
-      if (batch.hasBaseMap) pass.setVertexBuffer(2, batch.uvBuffer);
-      pass.setIndexBuffer(batch.indexBuffer, 'uint32');
-      pass.drawIndexed(batch.indexCount, 1, 0, 0, index);
+      drawIndexedGeometry(pass, batch, 1, index, litVertexStreams(batch));
       pass.end();
     }
     return target.view;

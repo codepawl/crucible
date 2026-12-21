@@ -2030,6 +2030,113 @@ const PATCHED_SCENES = Object.freeze([
       },
     }),
   },
+  // Remaining #4363 edge combos: assembly with lods/shadowLods, deformed depth modes,
+  // depth-peel transmission with blend/mask and heightMap/detailNormalMap.
+  {
+    name: 'assembly-lods-shadows',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.camera = { ...recipe.camera, eye: [2.2, 1.5, 3.6], target: [0.1, 0.65, 0] };
+      return recipe;
+    },
+    patch: () => ({
+      frame: { assemblyAmount: 0.75 },
+      partFields: [
+        {
+          names: ['drum'],
+          fields: {
+            assembly: { offset: [0, 0.45, 0.15], detailOffset: [0.15, 0.25, 0] },
+            lodsBox: 0.002,
+            shadowLodsBox: 0.05,
+          },
+        },
+        {
+          names: ['core'],
+          fields: {
+            assembly: { offset: [0.35, 0.65, -0.1], detailOffset: [0, 0.2, 0.1] },
+            lodsBox: 0.001,
+            shadowLodsBox: 0.04,
+          },
+        },
+      ],
+    }),
+  },
+  {
+    name: 'depth-mode-assembly-crowd',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.geometries = [
+        { id: 'panel', type: 'box', size: [1.1, 1.1, 0.04] },
+        { id: 'actor-box', type: 'box', size: [0.42, 0.8, 0.42] },
+        { id: 'floor-slab', type: 'box', size: [5, 0.1, 4] },
+      ];
+      recipe.materials = [
+        { id: 'coral', color: [0.92, 0.34, 0.26], roughness: 0.4 },
+        { id: 'sky', color: [0.22, 0.56, 0.92], roughness: 0.4 },
+        { id: 'amber', color: [0.88, 0.66, 0.24], roughness: 0.35 },
+        { id: 'slab', color: [0.68, 0.66, 0.62], roughness: 0.8 },
+      ];
+      recipe.nodes = [
+        { id: 'floor', geometry: 'floor-slab', material: 'slab', translation: [0, -0.55, 0] },
+        { id: 'base-panel', geometry: 'panel', material: 'coral', translation: [-0.45, 0.2, 0] },
+        { id: 'exploded-panel', geometry: 'panel', material: 'sky', translation: [-0.45, -0.25, 0] },
+        { id: 'actor-a', geometry: 'actor-box', material: 'amber', translation: [0.6, 0, 0] },
+        { id: 'actor-b', geometry: 'actor-box', material: 'amber', translation: [0.6, 0, 0] },
+      ];
+      recipe.camera = { eye: [0.1, 0.8, 3.4], target: [0.1, 0.15, 0], fov: 44, near: 0.1, far: 40 };
+      recipe.environment = { ...recipe.environment, ground: false };
+      delete recipe.motion;
+      return recipe;
+    },
+    patch: () => ({
+      environment: { resolveCoplanar: 'accurate' },
+      frame: { time: 0.5, assemblyAmount: 1 },
+      partFields: [
+        { names: ['exploded-panel'], fields: { assembly: { offset: [0.18, 0.45, 0], detailOffset: [0, 0, 0] } } },
+      ],
+      crowd: {
+        mode: 'native',
+        names: ['actor-a', 'actor-b'],
+        transform: { joint: 0, stride: 1, velocity: [0.2, 0, -0.1], spacing: [0.65, 0, 0] },
+      },
+    }),
+  },
+  {
+    name: 'depth-mode-glass-blend-mask',
+    recipe: () => {
+      const recipe = thickGlassScene();
+      const walnut = recipe.materials.find(material => material.id === 'walnut');
+      Object.assign(walnut, {
+        color: [0.95, 0.72, 0.42],
+        metallic: 0,
+        roughness: 0.08,
+        transmission: 0.65,
+        ior: 1.45,
+        thickness: 0,
+        alphaMode: 'mask',
+        opacity: 0.55,
+      });
+      const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+      Object.assign(ceramic, {
+        transmission: 0.6,
+        thickness: 0.25,
+        alphaMode: 'blend',
+        opacity: 0.45,
+      });
+      return recipe;
+    },
+    patch: () => ({
+      environment: { resolveCoplanar: 'accurate' },
+    }),
+  },
+  {
+    name: 'depth-mode-glass-height-detail',
+    recipe: () => thickGlassScene(),
+    textures: 'tex-height-detail',
+    patch: () => ({
+      environment: { resolveCoplanar: 'accurate' },
+    }),
+  },
   // Material snippets on WebGPU (#4363): materialHook, animated 5-arg time, snippetMask + discard (shadows & IDs), and waterHook.
   {
     name: 'snippet-material-hook',
