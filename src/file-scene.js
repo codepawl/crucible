@@ -1,4 +1,4 @@
-import { CrucibleRenderer } from './renderer.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 import { createSharedTextures, loadGltf } from './gltf.js';
 import { loadHdri } from './hdri.js';
 import { withReflectionEnvironment } from './reflection-environment.js';
@@ -193,35 +193,86 @@ async function start() {
   const frameEffects = description.frame?.effects ?? {};
   const hasDepthOfField = Number(frameEffects.depthOfField?.blur ?? 0) > 0;
   const hasPostSteps = POST_STEP_EFFECT_KEYS.some(key => frameEffects[key] !== undefined);
-  const renderer = new CrucibleRenderer(viewport, rendererParts, {
-    ground: false, hdr: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: DEFAULT_MEMORY_BUDGET_MIB,
+  const frame = { exposure: description.exposure ?? 1, ...(description.frame ?? {}) };
+  const initialPose = camera ? camera.sample(0) : { eye: description.eye, target: description.target };
+  const initialFrame = description.environment?.groundCover === undefined
+    ? { ...frame, ...initialPose }
+    : { ...frame, ...initialPose, time: 0 };
+  const finalRendererOptions = {
+    ground: false,
+    hdr: true,
+    compactColor: !hasBlendedWater,
+    samples: 4,
+    memoryBudgetMiB: DEFAULT_MEMORY_BUDGET_MIB,
     shadowBounds,
     ...rendererOptions,
     depth: Boolean(rendererOptions.depth || hasDepthOfField || hasPostSteps || frameEffects.motionBlur),
     shadowCascades,
     // "reflectionHdri" gives glass and water a sky of their own; the diffuse light and the native trace keep the lighting map (#3396).
     environment: { ...resolvedEnvironment, map: reflectionMap ? withReflectionEnvironment(rendererMap, reflectionMap) : rendererMap },
-  });
-  attachWaterReflection(renderer, reflection.surface, { updateEvery: 1 });
-  const frame = { exposure: description.exposure ?? 1, ...(description.frame ?? {}) };
+  };
+  // Deferred LOD swapping mutates part batches via WebGL2 setPartLods; keep deferred runs on WebGL2 until WebGPU supports it.
+  const blocked = plan?.geometries.length
+    ? { webgpu: 'deferred LOD swapping via setPartLods requires WebGL2 (#4350)' }
+    : null;
   // A GLB with an animation clip plays its first clip on a loop, as the showcase page does; one without a clip is drawn as before.
   // A scene file that asks for motion blur ("frame.effects.motionBlur") loads the blur stages; one that does not loads nothing.
   const blurModule = frameEffects.motionBlur ? await import('./file-scene-motion-blur.js') : null;
   const requestedBlur = blurModule?.requestedMotionBlur(frame);
-  if (requestedBlur?.shutter > 0) blurModule.installFileSceneMotionBlur(renderer, requestedBlur);
-  else if (hasDepthOfField) {
-    const { installCameraEffects } = await import('./camera-effects.js');
-    installCameraEffects(renderer);
+  const cameraEffectsModule = !(requestedBlur?.shutter > 0) && hasDepthOfField ? await import('./camera-effects.js') : null;
+  let detachWaterReflection = null;
+  let renderer = null;
+  let device = null;
+  let renderAt = null;
+
+  async function configureRenderer(targetRenderer, targetDevice) {
+    detachWaterReflection?.();
+    detachWaterReflection = attachWaterReflection(targetRenderer, reflection.surface, { updateEvery: 1 });
+    if (requestedBlur?.shutter > 0) {
+      blurModule.installFileSceneMotionBlur(targetRenderer, requestedBlur);
+    } else if (cameraEffectsModule) {
+      cameraEffectsModule.installCameraEffects(targetRenderer);
+    }
+    if (hasPostSteps && targetDevice.backend === 'webgl2') {
+      const { installPostSteps } = await import('./post-steps.js');
+      installPostSteps(targetRenderer);
+    }
+    renderAt = createFileSceneRenderAt({
+      asset,
+      posedParts,
+      sceneParts: asset.parts,
+      rendererParts,
+      renderer: targetRenderer,
+      camera,
+      description,
+      frame,
+      motionBlur: requestedBlur?.shutter > 0 ? blurModule : null,
+    });
   }
-  if (hasPostSteps) {
-    const { installPostSteps } = await import('./post-steps.js');
-    installPostSteps(renderer);
-  }
-  const renderAt = createFileSceneRenderAt({ asset, posedParts, sceneParts: asset.parts, rendererParts, renderer, camera, description, frame, motionBlur: requestedBlur?.shutter > 0 ? blurModule : null });
+
+  const viewerHandle = await createViewerRenderer({
+    canvas: viewport,
+    parts: rendererParts,
+    rendererOptions: finalRendererOptions,
+    frame: initialFrame,
+    blocked,
+    feature: 'File scene',
+    onRebuilt: async ({ renderer: rebuilt, device: nextDevice }) => {
+      renderer = rebuilt;
+      device = nextDevice;
+      await configureRenderer(renderer, device);
+    },
+    onFailed: error => {
+      window.__fileSceneError = error.message;
+    },
+  });
+  renderer = viewerHandle.renderer;
+  device = viewerHandle.device;
+  await configureRenderer(renderer, device);
   // `parts` and `environment` let a script pack the same scene.
   const sky = interior.skyReport ? { ...(await import('./floor-sky-visibility.js')), environment: drawn.environment } : null;
   const lodsReady = plan?.geometries.length ? deferLevels({ plan, sourceParts: reflection.parts, rendererParts, renderer, sky }) : Promise.resolve();
-  window.__scene = { renderer, lodsReady, duration: camera?.duration, renderAt, poseClipAt: seconds => renderAt.clipPlayer?.applyAt(seconds), pause() {}, parts: reflection.parts, interiorLight, environment: { ...sceneEnvironment, map }, warnings };
+  window.__scene = { get renderer() { return renderer; }, get device() { return device; }, lodsReady, duration: camera?.duration, renderAt: seconds => renderAt(seconds), poseClipAt: seconds => renderAt.clipPlayer?.applyAt(seconds), pause() {}, parts: reflection.parts, interiorLight, environment: { ...sceneEnvironment, map }, warnings };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

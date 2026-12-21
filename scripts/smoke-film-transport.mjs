@@ -31,7 +31,7 @@ try {
       pause() { this.paused = true; }
     };
   });
-  await page.goto('http://127.0.0.1:5191/film.html');
+  await page.goto('http://127.0.0.1:5191/film.html?backend=webgl2');
   await page.waitForFunction(() => window.__filmReady);
   await page.getByRole('button', { name:'Play film', exact:true }).click();
   await page.evaluate(() => {

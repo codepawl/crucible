@@ -4,7 +4,7 @@ One rule picks the device for every part of Crucible that can run on more than o
 
 This page covers the module that holds the rule. Features move onto it one pull request at a time ([epic #4350](https://github.com/codepawl/crucible/issues/4350)); until a feature says it takes `backend`, it behaves as before.
 
-Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)), the light bake (see [light-bake.md](light-bake.md#device)), the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)), `createShowcaseViewer` (`@codepawlhq/crucible/addons/showcase`) and the site page viewers (`index`, `object`, `motion`, `nature`, `showcase`, `view2d`). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
+Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)), the light bake (see [light-bake.md](light-bake.md#device)), the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)), `createShowcaseViewer` (`@codepawlhq/crucible/addons/showcase`) and every site page viewer (`index`, `object`, `motion`, `nature`, `showcase`, `view2d`, `assets`, `file`, `film`). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
 
 ## Share a device with an addon
 
@@ -186,7 +186,7 @@ The element asks WebGL2 for `depth: true`, which only the depth readback and the
 
 ## Page viewers and `createShowcaseViewer`
 
-The site viewers (`src/landing-scene.js`, `src/main.js`, `src/motion-player.js`, `src/nature-viewer.js`, `src/showcase.js`, `src/view2d.js`) and `createShowcaseViewer` (`src/showcase-viewer.js`) open renderers through `src/viewer-renderer.js`. Under `auto` or `?backend=`, each viewer checks `supportsWebGpuGlazeScene` and `supportsWebGpuGlazeFrame`. Supported scenes draw on WebGPU, while unsupported scenes fall back to WebGL2 with reasons in `device.tried`. Pages forced to `?backend=webgl2` or lacking WebGPU never download WebGPU modules.
+Every site viewer (`src/landing-scene.js`, `src/main.js`, `src/motion-player.js`, `src/nature-viewer.js`, `src/showcase.js`, `src/view2d.js`, `src/asset-viewer.js`, `src/file-scene.js`, `src/film-player.js`) and `createShowcaseViewer` (`src/showcase-viewer.js`) open renderers through `src/viewer-renderer.js`. Under `auto` or `?backend=`, each viewer checks `supportsWebGpuGlazeScene` and `supportsWebGpuGlazeFrame`. Supported scenes draw on WebGPU, while unsupported scenes fall back to WebGL2 with reasons in `device.tried`. Pages forced to `?backend=webgl2` or lacking WebGPU never download WebGPU modules.
 
 Switching backends across scenes or recovering from device loss swaps in a fresh canvas element. The first WebGPU device loss retries on a fresh WebGPU device. A second loss or a failed WebGPU draw moves the viewer to WebGL2. `createShowcaseViewer` accepts a `backend` option and exposes the active report on `viewer.device`.
 

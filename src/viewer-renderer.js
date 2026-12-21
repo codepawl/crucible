@@ -96,18 +96,20 @@ function normalizeWebGpuFrame(raw, frame) {
  */
 export function wrapWebGpuViewerRenderer(raw, canvas, parts, options = {}, deviceReport = null) {
   let currentPixelRatio = options.pixelRatio ?? raw.pixelRatio ?? DEFAULT_PIXEL_RATIO;
+  let currentMemoryBudgetMiB = options.memoryBudgetMiB;
   let cpuMilliseconds = 0;
-  let memoryPlan = computeWebGpuPlan(raw, canvas, currentPixelRatio, options);
+  const planOptions = () => ({ ...options, memoryBudgetMiB: currentMemoryBudgetMiB });
+  let memoryPlan = computeWebGpuPlan(raw, canvas, currentPixelRatio, planOptions());
   const triangles = countPartTriangles(parts);
   const partCount = parts.length;
 
   function resize(width, height) {
     if (width !== undefined && height !== undefined) {
       raw.resize(width, height);
-      memoryPlan = { ...computeWebGpuPlan(raw, canvas, currentPixelRatio, options), width, height };
+      memoryPlan = { ...computeWebGpuPlan(raw, canvas, currentPixelRatio, planOptions()), width, height };
       return memoryPlan;
     }
-    memoryPlan = computeWebGpuPlan(raw, canvas, currentPixelRatio, options);
+    memoryPlan = computeWebGpuPlan(raw, canvas, currentPixelRatio, planOptions());
     if (memoryPlan.width !== canvas.width || memoryPlan.height !== canvas.height) {
       raw.resize(memoryPlan.width, memoryPlan.height);
     }
@@ -155,6 +157,12 @@ export function wrapWebGpuViewerRenderer(raw, canvas, parts, options = {}, devic
     set pixelRatio(value) {
       currentPixelRatio = value;
       raw.pixelRatio = value;
+    },
+    get memoryBudgetMiB() {
+      return currentMemoryBudgetMiB;
+    },
+    set memoryBudgetMiB(value) {
+      currentMemoryBudgetMiB = value;
     },
     get canvas() {
       return raw.canvas;

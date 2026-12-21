@@ -1,0 +1,1 @@
+- Migrated the final three direct-WebGL2 page viewers (`src/asset-viewer.js`, `src/file-scene.js`, `src/film-player.js`) onto Crucible's device policy (`src/viewer-renderer.js`), completing full page-viewer device-policy coverage with WebGPU-first selection, automatic WebGL2 fallback, and device-loss recovery (#4350)

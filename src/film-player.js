@@ -1,7 +1,7 @@
 import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './film-style.css';
-import { CrucibleRenderer } from './renderer.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 import './explosion-shader.js';
 import { readWholeNumberOption } from './query-number-option.js';
 import { createFilmScenes, FILM_DURATION, sampleFilm } from './film.js';
@@ -12,7 +12,7 @@ const width = readWholeNumberOption(query, 'width', 1280, 320, 7680);
 const height = readWholeNumberOption(query, 'height', 720, 240, 4320);
 const samples = readWholeNumberOption(query, 'samples', 4, 1, 8);
 const memoryBudgetMiB = readWholeNumberOption(query, 'memory', 384, 64, 1024);
-const canvas = document.querySelector('#film-canvas');
+let canvas = document.querySelector('#film-canvas');
 const stage = document.querySelector('.film-stage');
 const slider = document.querySelector('#film-time');
 const playButton = document.querySelector('#film-play');
@@ -27,8 +27,12 @@ const scenes = createFilmScenes();
 slider.max = String(FILM_DURATION);
 const score = exporting ? null : new Audio('./media/critical.mp4');
 if (score) score.preload = 'none';
+let viewerHandle = null;
 let renderer = null;
+let device = null;
 let activeScene = null;
+let switchingScene = null;
+let switchSequence = 0;
 let currentTime = 0;
 let playing = false;
 let animationFrame = 0;
@@ -49,32 +53,8 @@ function displayTime(seconds) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-function renderAt(time) {
-  const sample = sampleFilm(time, { aspect: canvas.clientWidth / canvas.clientHeight });
-  const scene = scenes[sample.scene];
-  if (activeScene !== sample.scene) {
-    renderer?.dispose();
-    renderer = null;
-    activeScene = null;
-    const parts = sample.scene === 'ignition' ? scene.parts.filter(part => !['fire', 'smoke'].includes(part.material.tag)) : scene.parts;
-    renderer = new CrucibleRenderer(canvas, parts, {
-      createGpuTimer: exporting ? null : createGpuTimer,
-      world: true,
-      ground: scene.ground,
-      environment: scene.environment,
-      shadowBounds: scene.shadowBounds,
-      pixelRatio: 1,
-      samples,
-      hdr: true,
-      depth: true,
-      memoryBudgetMiB,
-    });
-    activeScene = sample.scene;
-  }
-  scene.animate?.(sample.sceneTime);
-  if (scene.animate) renderer.updateParts(scene.parts);
-  tuneViewerResolution(renderer, exporting);
-  renderer.render({
+function buildFrame(sample, scene) {
+  return {
     ...sample.camera,
     time: sample.sceneTime,
     exposure: sample.exposure,
@@ -85,7 +65,22 @@ function renderAt(time) {
     explosionProgress: sample.explosionProgress,
     volumeExplosion: sample.scene === 'ignition',
     environment: scene.environment,
-  });
+  };
+}
+
+function disposeViewer() {
+  viewerHandle?.dispose();
+  viewerHandle = null;
+  renderer = null;
+  device = null;
+  activeScene = null;
+}
+
+function drawSample(sample, scene) {
+  scene.animate?.(sample.sceneTime);
+  if (scene.animate) renderer.updateParts(scene.parts);
+  tuneViewerResolution(renderer, exporting);
+  viewerHandle.draw(buildFrame(sample, scene));
   currentTime = sample.time;
   if (!scrubbing) slider.value = String(currentTime);
   slider.setAttribute('aria-valuetext', `${currentTime.toFixed(1)} of ${FILM_DURATION} seconds`);
@@ -97,6 +92,79 @@ function renderAt(time) {
   return sample;
 }
 
+function triggerRender(time) {
+  const outcome = renderAt(time);
+  if (outcome && typeof outcome.then === 'function') {
+    outcome.catch(showError);
+  }
+}
+
+async function openSceneAndDraw(sample, scene) {
+  const token = ++switchSequence;
+  switchingScene = sample.scene;
+  disposeViewer();
+  const parts = sample.scene === 'ignition'
+    ? scene.parts.filter(part => !['fire', 'smoke'].includes(part.material.tag))
+    : scene.parts;
+  const rendererOptions = {
+    createGpuTimer: exporting ? null : createGpuTimer,
+    world: true,
+    ground: scene.ground,
+    environment: scene.environment,
+    shadowBounds: scene.shadowBounds,
+    pixelRatio: 1,
+    samples,
+    hdr: true,
+    depth: true,
+    memoryBudgetMiB,
+  };
+  let nextHandle;
+  try {
+    nextHandle = await createViewerRenderer({
+      canvas,
+      parts,
+      rendererOptions,
+      frame: buildFrame(sample, scene),
+      feature: `Film scene (${sample.scene})`,
+      onCanvasChange: nextCanvas => {
+        canvas = nextCanvas;
+      },
+      onRebuilt: ({ renderer: rebuilt, device: nextDevice }) => {
+        if (token !== switchSequence) return;
+        renderer = rebuilt;
+        device = nextDevice;
+        drawSample(sampleFilm(currentTime, { aspect: canvas.clientWidth / Math.max(1, canvas.clientHeight) }), scene);
+      },
+      onFailed: error => {
+        if (token !== switchSequence) return;
+        showError(error);
+      },
+    });
+  } catch (error) {
+    if (token === switchSequence) switchingScene = null;
+    throw error;
+  }
+  if (token !== switchSequence) {
+    nextHandle.dispose();
+    return null;
+  }
+  viewerHandle = nextHandle;
+  renderer = viewerHandle.renderer;
+  device = viewerHandle.device;
+  activeScene = sample.scene;
+  switchingScene = null;
+  return drawSample(sample, scene);
+}
+
+function renderAt(time) {
+  const sample = sampleFilm(time, { aspect: canvas.clientWidth / Math.max(1, canvas.clientHeight) });
+  const scene = scenes[sample.scene];
+  if (activeScene === sample.scene && viewerHandle && !switchingScene) {
+    return drawSample(sample, scene);
+  }
+  return openSceneAndDraw(sample, scene);
+}
+
 function setPlaying(value) {
   playing = value;
   playLabel.textContent = playing ? 'Pause' : currentTime >= FILM_DURATION ? 'Play again' : 'Play film';
@@ -105,7 +173,7 @@ function setPlaying(value) {
   cancelAnimationFrame(animationFrame);
   animationFrame = 0;
   if (playing && !document.hidden) {
-    if (currentTime >= FILM_DURATION) renderAt(0);
+    if (currentTime >= FILM_DURATION) triggerRender(0);
     if (score) {
       audioSeekTarget = currentTime;
       score.currentTime = currentTime;
@@ -139,7 +207,7 @@ function advance(timestamp) {
       playbackOrigin = timestamp - currentTime * 1000;
     }
     const seconds = score && !score.paused && score.readyState >= 2 && !score.seeking ? score.currentTime : (timestamp - playbackOrigin) / 1000;
-    renderAt(Math.max(currentTime, seconds));
+    if (!switchingScene) triggerRender(Math.max(currentTime, seconds));
     if (currentTime >= FILM_DURATION) setPlaying(false);
     else animationFrame = requestAnimationFrame(advance);
   } catch (error) {
@@ -154,7 +222,7 @@ playButton.addEventListener('click', () => {
 document.querySelector('#film-replay').addEventListener('click', () => {
   finishScrub(false);
   setPlaying(false);
-  renderAt(0);
+  triggerRender(0);
   setPlaying(true);
 });
 function beginScrub() {
@@ -170,7 +238,7 @@ function flushSeek() {
   if (pendingSeek === null) return;
   const destination = pendingSeek;
   pendingSeek = null;
-  renderAt(destination);
+  triggerRender(destination);
 }
 
 function finishScrub(resume = true) {
@@ -213,17 +281,17 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('resize', () => {
   if (!renderer || exporting) return;
   renderer.resize();
-  renderAt(currentTime);
+  triggerRender(currentTime);
 });
 window.addEventListener('pagehide', () => {
+  switchSequence++;
+  switchingScene = null;
   cancelAnimationFrame(seekFrame);
   seekFrame = 0;
   pendingSeek = null;
   scrubbing = false;
   setPlaying(false);
-  renderer?.dispose();
-  renderer = null;
-  activeScene = null;
+  disposeViewer();
 });
 
 window.__filmReady = false;
@@ -231,6 +299,7 @@ window.renderAt = renderAt;
 window.__film = {
   scenes,
   get renderer() { return renderer; },
+  get device() { return device; },
   sampleFilm,
   renderAt,
   duration: FILM_DURATION,
@@ -243,7 +312,7 @@ window.__film = {
 };
 try {
   // Playback waits for a click for every motion preference, including reduced motion.
-  renderAt(exporting ? 0 : 0.8);
+  await renderAt(exporting ? 0 : 0.8);
   window.__filmReady = true;
 } catch (error) {
   showError(error);

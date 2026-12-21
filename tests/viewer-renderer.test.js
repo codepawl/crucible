@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import * as realPolicy from '../src/device-policy.js';
@@ -362,6 +362,10 @@ test('wrapWebGpuViewerRenderer matches WebGL2 default perspective FOV and zero-a
   wrapped.pixelRatio = 1;
   wrapped.resize();
   assert.deepEqual(raw.resizes.at(-1), [400, 200]);
+  wrapped.memoryBudgetMiB = 64;
+  assert.equal(wrapped.memoryBudgetMiB, 64);
+  wrapped.resize();
+  assert.ok(wrapped.memoryPlan.estimatedBytes <= 64 * 1024 ** 2);
   wrapped.render({ eye: [0, 1, 4], target: [0, 0, 0] });
   assert.ok(Math.abs(raw.rendered[0].fov - (180 / 5.5)) < 1e-6);
   wrapped.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 60 });
@@ -555,8 +559,23 @@ test('showcase viewer CAD grid and lighting pass WebGPU support checks', () => {
   assert.equal(frameVerdict.supported, true, frameVerdict.reasons.join('; '));
 });
 
-test('all 7 migrated page viewers route through viewer-renderer.js instead of direct CrucibleRenderer', async () => {
+test('explicit blocked.webgpu routes auto to WebGL2 without loading WebGPU modules', async () => {
+  const rig = makeRig();
+  const opened = await openViewerRenderer(rig.config({
+    blocked: { webgpu: 'deferred LOD swapping via setPartLods requires WebGL2 (#4350)' },
+  }));
+  assert.equal(opened.device.backend, 'webgl2');
+  assert.match(opened.device.tried[0].reason, /setPartLods requires WebGL2/);
+  assert.equal(rig.loads.support, 0);
+  assert.equal(rig.loads.webgpu, 0);
+  assert.equal(rig.loads.webgl2, 1);
+});
+
+test('all 10 page viewers route through viewer-renderer.js and no other src module calls new CrucibleRenderer', async () => {
   const viewers = [
+    'src/asset-viewer.js',
+    'src/file-scene.js',
+    'src/film-player.js',
     'src/landing-scene.js',
     'src/main.js',
     'src/motion-player.js',
@@ -570,4 +589,19 @@ test('all 7 migrated page viewers route through viewer-renderer.js instead of di
     assert.match(source, /viewer-renderer\.js/, `${relativePath} should use viewer-renderer.js`);
     assert.doesNotMatch(source, /new\s+CrucibleRenderer\b/, `${relativePath} should not instantiate CrucibleRenderer directly`);
   }
+
+  const allowedDirectCallers = new Set([
+    'glaze-webgpu-renderer.js',
+    'scene-pack-renderer.js',
+    'viewer-renderer.js',
+  ]);
+  const sourceDir = new URL('../src/', import.meta.url);
+  const entries = await readdir(sourceDir, { withFileTypes: true });
+  const unexpectedCallers = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.js') || allowedDirectCallers.has(entry.name)) continue;
+    const source = await readFile(new URL(entry.name, sourceDir), 'utf8');
+    if (/\bnew\s+CrucibleRenderer\b/.test(source)) unexpectedCallers.push(`src/${entry.name}`);
+  }
+  assert.deepEqual(unexpectedCallers, [], `Only device-policy wrappers may construct CrucibleRenderer directly: ${unexpectedCallers.join(', ')}`);
 });
