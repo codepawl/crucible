@@ -3,14 +3,15 @@ import './site-chrome.js';
 import './view2d.css';
 import './asset-viewer.css';
 import { mat4, vec3 } from 'gl-matrix';
-import { CrucibleRenderer, cameraView, fitOrthographicHeight } from './index.js';
+import { cameraView, fitOrthographicHeight } from './camera.js';
 import { attachOrbitControls, createOrbitController } from './site-controls.js';
 import { loadGltf } from './gltf.js';
 import { loadHdri } from './hdri.js';
 import { sceneFileLighting, sunShadowBounds } from './dense-lods.js';
 import { readQueryNumber } from './query-number.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 
-const canvas = document.querySelector('#viewport');
+let canvas = document.querySelector('#viewport');
 const parameters = new URLSearchParams(location.search);
 if (parameters.get('export') === '1') {
   document.body.classList.add('export-view');
@@ -56,13 +57,17 @@ const orbitController = createOrbitController({
 const state = { view: 'perspective', yaw: DEFAULT_SETTING.yaw, pitch: DEFAULT_SETTING.pitch, zoom: 1, time: 0, clip: 0, playing: false };
 let setting = DEFAULT_SETTING;
 let asset;
-let renderer;
+let viewerHandle = null;
+let renderer = null;
+let device = null;
 let bounds;
 let scheduledFrame = 0;
 let lastTime = 0;
 let loadingRequest = 0;
+let showSequence = 0;
 let homePerspectiveDistance = 1;
 let focusOrigin = [0, 0, 0];
+let detachCanvasListeners = () => {};
 const skyRequests = new Map();
 
 function syncOrbitState() {
@@ -157,11 +162,11 @@ function frame() {
 }
 
 function renderAt(time = state.time) {
-  if (!renderer) return;
+  if (!renderer || !viewerHandle) return;
   state.time = Math.max(0, Math.min(duration(), time));
   if (asset.animations.length) renderer.updateParts(asset.applyAnimation(state.time, state.clip));
   tuneViewerResolution(renderer, parameters.get('export') === '1');
-  renderer.render(frame());
+  viewerHandle.draw(frame());
   document.querySelector('#time').value = String(state.time);
   document.querySelector('#time-value').textContent = `${state.time.toFixed(2)} s`;
 }
@@ -198,26 +203,130 @@ function syncAnimation() {
   document.querySelector('#play').disabled = !duration();
 }
 
+function disposeViewer() {
+  viewerHandle?.dispose();
+  viewerHandle = null;
+  renderer = null;
+  device = null;
+}
+
+function bindCanvas(targetCanvas) {
+  detachCanvasListeners();
+  canvas = targetCanvas;
+  const detachOrbit = attachOrbitControls(targetCanvas, orbitController, {
+    keyTarget: targetCanvas,
+    shouldHandlePointer: event => event.type === 'wheel' || state.view === 'perspective',
+    onChange: () => {
+      syncOrbitState();
+      invalidate();
+    },
+  });
+  const onKeyDown = event => {
+    if (event.key.toLowerCase() === 'f') {
+      orbitController.reset({ immediate: true });
+      syncOrbitState();
+      invalidate();
+    }
+  };
+  const onContextLost = event => {
+    event.preventDefault();
+    pause();
+    disposeViewer();
+    notice('Graphics context lost. Open the asset again after recovery.', true);
+  };
+  targetCanvas.addEventListener('keydown', onKeyDown);
+  targetCanvas.addEventListener('webglcontextlost', onContextLost);
+  const observer = new ResizeObserver(() => {
+    if (!renderer) return;
+    renderer.resize();
+    invalidate();
+  });
+  observer.observe(targetCanvas);
+  detachCanvasListeners = () => {
+    detachOrbit();
+    targetCanvas.removeEventListener('keydown', onKeyDown);
+    targetCanvas.removeEventListener('webglcontextlost', onContextLost);
+    observer.disconnect();
+  };
+}
+
 async function showAsset(loaded, title, nextSetting = DEFAULT_SETTING) {
+  const token = ++showSequence;
   const nextBounds = measureBounds(loaded.parts);
   const center = nextBounds.minimum.map((value, axis) => (value + nextBounds.maximum[axis]) / 2);
   const extent = Math.max(...nextBounds.maximum.map((value, axis) => value - nextBounds.minimum[axis]), 0.01);
   const sky = await loadSky(nextSetting);
+  if (token !== showSequence) {
+    loaded.dispose();
+    return;
+  }
   const lighting = sceneFileLighting(sky, loaded.lights, nextSetting.environment);
   const sunShadow = lighting.sunSplit ? sunShadowBounds(loaded.parts, lighting.environment.lightDirection) : null;
-  renderer?.dispose();
-  renderer = null;
+  disposeViewer();
   asset?.dispose();
   asset = null;
-  let nextRenderer;
+  const rendererOptions = {
+    createGpuTimer: parameters.get('export') === '1' ? null : createGpuTimer,
+    ground: floorUnder(nextBounds, extent),
+    hdr: true,
+    environment: { ...lighting.environment, map: lighting.map },
+    samples: readQueryNumber(parameters, 'samples', 4, { minimum: 1, integer: true }),
+    pixelRatio: parameters.get('export') === '1' ? 1 : Math.min(devicePixelRatio, 2),
+    memoryBudgetMiB: readQueryNumber(parameters, 'memory', 256, { minimum: 1 }),
+    shadowBounds: sunShadow ?? {
+      target: center,
+      eye: [center[0] - extent, center[1] + extent * 2, center[2] + extent],
+      extent: extent * 1.5,
+      near: extent * 0.01,
+      far: extent * 8,
+    },
+  };
+  const initialFrame = {
+    eye: [center[0], center[1] + extent, center[2] + extent * 2],
+    target: center,
+    time: 0,
+    exposure: nextSetting.exposure,
+    effects: {
+      ...nextSetting.effects,
+      bloom: { strength: Number(document.querySelector('#bloom').value), threshold: 0.8 },
+    },
+  };
+  let nextHandle;
   try {
-    nextRenderer = new CrucibleRenderer(canvas, loaded.parts, {
-      createGpuTimer: parameters.get('export') === '1' ? null : createGpuTimer, ground: floorUnder(nextBounds, extent), hdr: true, environment: { ...lighting.environment, map: lighting.map }, samples: readQueryNumber(parameters, 'samples', 4, { minimum: 1, integer: true }), pixelRatio: parameters.get('export') === '1' ? 1 : Math.min(devicePixelRatio, 2), memoryBudgetMiB: readQueryNumber(parameters, 'memory', 256, { minimum: 1 }), shadowBounds: sunShadow ?? { target: center, eye: [center[0] - extent, center[1] + extent * 2, center[2] + extent], extent: extent * 1.5, near: extent * 0.01, far: extent * 8 } });
+    nextHandle = await createViewerRenderer({
+      canvas,
+      parts: loaded.parts,
+      rendererOptions,
+      frame: initialFrame,
+      feature: 'Asset viewer',
+      onCanvasChange: nextCanvas => bindCanvas(nextCanvas),
+      onRebuilt: ({ renderer: rebuilt, device: nextDevice }) => {
+        if (token !== showSequence) return;
+        renderer = rebuilt;
+        device = nextDevice;
+        if (asset) {
+          document.querySelector('#metrics').textContent = `${asset.parts.length.toLocaleString()} parts, ${renderer.batches.length} draws`;
+        }
+        invalidate();
+      },
+      onFailed: error => {
+        if (token !== showSequence) return;
+        pause();
+        notice(error.message, true);
+      },
+    });
   } catch (error) {
     loaded.dispose();
     throw error;
   }
-  renderer = nextRenderer;
+  if (token !== showSequence) {
+    nextHandle.dispose();
+    loaded.dispose();
+    return;
+  }
+  viewerHandle = nextHandle;
+  renderer = viewerHandle.renderer;
+  device = viewerHandle.device;
   asset = loaded;
   bounds = nextBounds;
   setting = nextSetting;
@@ -291,21 +400,7 @@ for (const id of ['exposure', 'bloom']) document.querySelector(`#${id}`).addEven
 document.querySelector('#clip').addEventListener('change', event => { state.clip = Number(event.target.value); state.time = 0; syncAnimation(); invalidate(); });
 document.querySelector('#time').addEventListener('input', event => { pause(); state.time = Number(event.target.value); invalidate(); });
 document.querySelector('#play').addEventListener('click', () => { state.playing = !state.playing; document.querySelector('#play').textContent = state.playing ? 'Ⅱ Pause' : '▶ Play'; lastTime = performance.now(); invalidate(); });
-attachOrbitControls(canvas, orbitController, {
-  keyTarget: canvas,
-  shouldHandlePointer: event => event.type === 'wheel' || state.view === 'perspective',
-  onChange: () => {
-    syncOrbitState();
-    invalidate();
-  },
-});
-canvas.addEventListener('keydown', event => {
-  if (event.key.toLowerCase() === 'f') {
-    orbitController.reset({ immediate: true });
-    syncOrbitState();
-    invalidate();
-  }
-});
+bindCanvas(canvas);
 const stageElement = document.querySelector('.stage');
 stageElement.addEventListener('dragover', event => {
   event.preventDefault();
@@ -324,23 +419,16 @@ if (controlsDrawer && matchMedia('(max-width: 750px)').matches) {
   controlsDrawer.open = false;
 }
 document.addEventListener('visibilitychange', () => { lastTime = performance.now(); if (!document.hidden) invalidate(); });
-canvas.addEventListener('webglcontextlost', event => {
-  event.preventDefault();
-  pause();
-  renderer?.dispose();
-  renderer = null;
-  notice('Graphics context lost. Open the asset again after recovery.', true);
-});
 window.addEventListener('pagehide', () => {
   loadingRequest++;
+  showSequence++;
   pause();
   if (scheduledFrame) cancelAnimationFrame(scheduledFrame);
-  renderer?.dispose();
-  renderer = null;
+  detachCanvasListeners();
+  disposeViewer();
   asset?.dispose();
   asset = null;
 });
-new ResizeObserver(() => { if (renderer) { renderer.resize(); invalidate(); } }).observe(canvas);
 document.querySelector('#save').addEventListener('click', async () => {
   if (!renderer) return notice('Open a valid GLB asset before saving an image', true);
   pause();
@@ -356,8 +444,8 @@ document.querySelector('#save').addEventListener('click', async () => {
   notice('Image saved');
 });
 
-window.__assetViewer = { state, openFile, showAsset, get renderer() { return renderer; }, get asset() { return asset; }, renderAt };
-window.__scene = { get renderer() { return renderer; }, get duration() { return duration(); }, pause, renderAt };
+window.__assetViewer = { state, openFile, showAsset, get renderer() { return renderer; }, get device() { return device; }, get asset() { return asset; }, renderAt };
+window.__scene = { get renderer() { return renderer; }, get device() { return device; }, get duration() { return duration(); }, pause, renderAt };
 try {
   await showAsset(await loadGltf(DEMO_URL, { maxBytes: 8 * 1024 * 1024 }), DEMO_TITLE, DEMO_SETTING);
 } catch (error) {

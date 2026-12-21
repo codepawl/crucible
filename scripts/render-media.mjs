@@ -440,6 +440,7 @@ export async function renderShotInBrowser(plan, runtime) {
     page.on('pageerror', (error) => errors.push(error.message));
     const route = scene === 'object' ? 'object.html' : `${scene}.html`;
     const query = new URLSearchParams({ export: '1', width: String(width), height: String(height), aspect, memory: String(memory), samples: String(backend === 'cpu' ? 1 : preset.samples) });
+    if (captureFormat === 'raw') query.set('backend', 'webgl2');
     if (scene === 'file') {
       const assetPaths = [];
       assetServer = await startAssetServer(assetPaths, { pageOrigin: `http://127.0.0.1:${serverPort}` });
@@ -518,11 +519,11 @@ export async function renderShotInBrowser(plan, runtime) {
       const renderStarted = performance.now();
       const drawn = await page.evaluate(async ({ value, readFrame, encodeIndex }) => {
         const drawStarted = performance.now();
-        if (window.__scene) window.__scene.renderAt(value);
-        else if (window.renderAt) window.renderAt(value);
-        else window.__nature.renderAt(value);
+        if (window.__scene) await window.__scene.renderAt(value);
+        else if (window.renderAt) await window.renderAt(value);
+        else await window.__nature.renderAt(value);
         const renderer = window.__scene?.renderer ?? window.__film?.renderer ?? window.__nature?.renderer ?? window.__studio?.renderer;
-        const glError = renderer.context.getError();
+        const glError = renderer.context ? renderer.context.getError() : 0;
         if (glError !== 0) throw new Error(`WebGL render error ${glError}.`);
         if (readFrame || encodeIndex !== null) window.__finishDraw();
         const drawMilliseconds = performance.now() - drawStarted;
@@ -626,9 +627,13 @@ export async function renderShotInBrowser(plan, runtime) {
     if (errors.length) throw new Error(`Browser render errors: ${errors.join('; ')}`);
     const graphics = await page.evaluate(() => {
       const renderer = window.__scene?.renderer ?? window.__film?.renderer ?? window.__nature?.renderer ?? window.__studio?.renderer;
+      const device = window.__scene?.device ?? window.__film?.device ?? window.__nature?.device ?? window.__studio?.device ?? renderer?.deviceReport;
       const context = renderer.context;
+      if (!context) {
+        return { gpu: device?.gpu ?? 'webgpu', backend: device?.backend ?? 'webgpu', samples: renderer.samples, capabilities: null, glError: 0 };
+      }
       const extension = context.getExtension('WEBGL_debug_renderer_info');
-      return { gpu: extension ? context.getParameter(extension.UNMASKED_RENDERER_WEBGL) : 'unavailable', samples: renderer.capabilities?.samples ?? renderer.samples, capabilities: renderer.capabilities, glError: context.getError() };
+      return { gpu: extension ? context.getParameter(extension.UNMASKED_RENDERER_WEBGL) : 'unavailable', backend: device?.backend ?? 'webgl2', samples: renderer.capabilities?.samples ?? renderer.samples, capabilities: renderer.capabilities, glError: context.getError() };
     });
     if (graphics.glError !== 0) throw new Error(`WebGL render error ${graphics.glError}.`);
     if (backend === 'cpu' && !graphics.gpu.toLowerCase().includes('swiftshader')) throw new Error('CPU backend did not select SwiftShader.');

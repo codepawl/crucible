@@ -99,11 +99,11 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('http://127.0.0.1:5179/film.html');
+  await page.goto('http://127.0.0.1:5179/film.html?backend=webgl2');
   await page.waitForFunction(() => window.__filmReady);
   async function filmPixels(time) {
-    return page.evaluate((seconds) => {
-      window.renderAt(seconds);
+    return page.evaluate(async (seconds) => {
+      await window.renderAt(seconds);
       const renderer = window.__film.renderer;
       const context = renderer.context;
       const pixels = new Uint8Array(renderer.canvas.width * renderer.canvas.height * 4);
