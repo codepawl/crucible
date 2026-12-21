@@ -29,6 +29,9 @@ import { installObjectMotionBlur, packObjectMotion, sampleWorldMatrices } from '
 import { withWireframe } from '../src/wireframe-pass.js';
 import { applyWaterReflection, attachWaterReflection, attachWetMirror, wetMirrorSurface } from '../src/water-reflection.js';
 import { registerPuddleMask } from '../src/wetness-puddles.js';
+import { placeIrradianceGrid } from '../src/irradiance-grid.js';
+import { installCrowdShader } from '../src/shaders.js';
+import '../src/skinning.js';
 import '../src/linear-output-shader.js';
 import '../src/hair-shader.js';
 import { createFloatOutput, readFloatPixels } from '../src/float-output.js';
@@ -217,6 +220,80 @@ function impostorQuadGeometry(radius, centerHeight) {
 }
 
 // `shadowLodsBox: error` gives the part shadow levels: its own geometry, then its bounding box with that error.
+function parityIrradianceGrid() {
+  const size = [6, 5, 6];
+  const origin = [-2.5, -0.4, -2.5];
+  const cellSize = 1.0;
+  const [nodesX, nodesY, nodesZ] = size;
+  const data = new Float32Array(nodesX * nodesY * nodesZ * 16);
+  for (let z = 0; z < nodesZ; z++) {
+    for (let y = 0; y < nodesY; y++) {
+      for (let x = 0; x < nodesX; x++) {
+        const fractionX = x / (nodesX - 1);
+        const fractionY = y / (nodesY - 1);
+        const fractionZ = z / (nodesZ - 1);
+        const offset = (x + nodesX * (y + nodesY * z)) * 16;
+        // Red channel: warm bounce stronger on the +X side, facing -X (negative L1 x term).
+        data[offset] = 0.25 + 0.55 * fractionX;
+        data[offset + 1] = -0.35 * fractionX + 0.12 * (1 - fractionX);
+        data[offset + 2] = 0.14 * (1 - fractionY);
+        data[offset + 3] = 0.08 * (fractionZ - 0.5);
+        // Green channel: softer vertical bounce.
+        data[offset + 4] = 0.18 + 0.22 * fractionY;
+        data[offset + 5] = -0.1 * (fractionX - 0.5);
+        data[offset + 6] = 0.16 - 0.18 * fractionY;
+        data[offset + 7] = 0.05 * (fractionZ - 0.5);
+        // Blue channel: cool bounce stronger on the -X side, facing +X.
+        data[offset + 8] = 0.2 + 0.6 * (1 - fractionX);
+        data[offset + 9] = 0.36 * (1 - fractionX) - 0.1 * fractionX;
+        data[offset + 10] = 0.1 * fractionY;
+        data[offset + 11] = -0.09 * (fractionZ - 0.5);
+        // Alpha channel: spatially varying sky occlusion (darker near bottom centre).
+        const radial = Math.hypot(fractionX - 0.5, fractionZ - 0.5);
+        data[offset + 12] = 0.42 + 0.58 * Math.min(1, fractionY * 0.7 + radial * 0.9);
+        data[offset + 13] = 0.08 * (fractionX - 0.5);
+        data[offset + 14] = 0.18 * (1 - fractionY);
+        data[offset + 15] = 0.06 * (fractionZ - 0.5);
+      }
+    }
+  }
+  return { size, origin, cellSize, data };
+}
+
+function parityCrowdPalette() {
+  const palette = new Float32Array(3 * 16);
+  const poses = [
+    { angle: 0.35, scale: [1.15, 0.9, 1.0], translate: [-0.9, 0.05, -0.1] },
+    { angle: -0.45, scale: [0.95, 1.25, 0.85], translate: [0.0, 0.18, 0.15] },
+    { angle: 0.7, scale: [1.05, 0.85, 1.2], translate: [0.2, 0.08, -0.05] },
+  ];
+  const scratch = mat4.create();
+  for (let slot = 0; slot < poses.length; slot++) {
+    const pose = poses[slot];
+    mat4.identity(scratch);
+    mat4.translate(scratch, scratch, pose.translate);
+    mat4.rotateY(scratch, scratch, pose.angle);
+    mat4.scale(scratch, scratch, pose.scale);
+    palette.set(scratch, slot * 16);
+  }
+  return { data: palette };
+}
+
+function applyParityCrowd(parts, crowdPatch) {
+  if (!crowdPatch) return parts;
+  if (crowdPatch.mode === 'native') {
+    installCrowdShader(crowdPatch.transform);
+  } else {
+    installCrowdShader(crowdPatch.code);
+  }
+  const sharedCrowd = parityCrowdPalette();
+  const names = new Set(crowdPatch.names ?? []);
+  const sharedGeometry = parts.find(part => names.has(part.name))?.geometry ?? null;
+  return parts.map(part => (names.has(part.name)
+    ? { ...part, geometry: sharedGeometry ?? part.geometry, crowd: sharedCrowd }
+    : part));
+}
+
 function parityCanvasMap(size, colorSpace, paint) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -661,8 +738,10 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const surfaceParts = textures ? applyParityTextures(scene.parts, textures) : scene.parts;
   const clayParts = clayPartsFor(surfaceParts, Boolean(scene.environment.clay));
   const patchedParts = patch ? applyParityPatch(clayParts, patch) : clayParts;
-  const reflected = patch?.waterReflection ? applyWaterReflection(patchedParts) : null;
-  const parts = reflected ? reflected.parts : patchedParts;
+  const crowdParts = patch?.crowd ? applyParityCrowd(patchedParts, patch.crowd) : patchedParts;
+  const gridParts = patch?.irradianceGrid ? placeIrradianceGrid(crowdParts, parityIrradianceGrid()) : crowdParts;
+  const reflected = patch?.waterReflection ? applyWaterReflection(gridParts) : null;
+  const parts = reflected ? reflected.parts : gridParts;
   const placement = agentGroundPlacement(scene.parts, scene.environment);
   const baseOptions = rendererOptionsFor(scene, parts, placement);
   const options = {

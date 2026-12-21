@@ -2,6 +2,12 @@ import { WEAR_NOISE_WGSL } from './glaze-webgpu-wetness-wgsl.js';
 import { WEAR_FIELDS_WGSL, WEAR_VERTEX_WGSL, WEAR_SURFACE_WGSL } from './glaze-webgpu-wear.js';
 import { SURFACE_COVER_FIELDS_WGSL, SURFACE_COVER_FOOTPRINT_WGSL, SURFACE_COVER_FUNCTIONS_WGSL, surfaceCoverSurfaceWgsl } from './glaze-webgpu-surface-cover.js';
 import {
+  IRRADIANCE_GRID_BINDINGS_WGSL,
+  IRRADIANCE_GRID_FUNCTIONS_WGSL,
+  IRRADIANCE_GRID_OCCLUSION_WGSL,
+  IRRADIANCE_GRID_RADIANCE_WGSL,
+} from './glaze-webgpu-irradiance-grid.js';
+import {
   LAYER_FIELDS_WGSL,
   layerClearCoatCallWgsl,
   layerEmissionHookWgsl,
@@ -663,7 +669,7 @@ function withNormalMapTransform(samplesWgsl) {
   );
 }
 
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = null, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, canopy = 0, toonDefault = 0, pass = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = null, irradianceGrid = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, canopy = 0, toonDefault = 0, pass = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header || wetness?.header || '';
@@ -708,9 +714,10 @@ ${isImpostor ? impostorWorld : worldDeformVertexWgsl('instance.modelMatrix * vec
   const clipExtraFields = (wear ? WEAR_FIELDS_WGSL : '') + (surfaceCover ? SURFACE_COVER_FIELDS_WGSL : '') + (layers?.any ? LAYER_FIELDS_WGSL : '');
   const clipBindings = clipExtraFields ? batchBindingsWgsl(clipExtraFields) : (clip ? CLIP_BINDINGS_WGSL : '');
   const rawBaseSamples = height?.samples ?? (lightMap ? SECOND_UV_SAMPLES_WGSL : MATERIAL_MAP_SAMPLES_WGSL);
-  const baseBindings = splat
+  const baseBindings = (splat
     ? splat.bindings
-    : (hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + layerMapBindingsWgsl(layers?.layerMapNames) + (tangents ? TANGENT_FRAGMENT_WGSL : '') : '');
+    : (hasBaseMap ? MATERIAL_MAP_BINDINGS_WGSL + (height?.bindings ?? '') + (detail ? DETAIL_BINDINGS_WGSL : '') + (lightMap ? LIGHT_BINDINGS_WGSL : '') + layerMapBindingsWgsl(layers?.layerMapNames) + (tangents ? TANGENT_FRAGMENT_WGSL : '') : ''))
+    + (irradianceGrid ? IRRADIANCE_GRID_BINDINGS_WGSL + IRRADIANCE_GRID_FUNCTIONS_WGSL : '');
   const baseSampleLine = splat
     ? splat.samples
     : (hasBaseMap ? (layers?.normalMapTransform ? withNormalMapTransform(rawBaseSamples) : rawBaseSamples) + (detail ? detailSampleWgsl(Boolean(height), lightMap) : '') + (lightMap ? LIGHT_SAMPLE_WGSL : '') + layerMapSamplesWgsl(layers?.layerMapNames, lightMap) : '');
@@ -1116,7 +1123,7 @@ ${lightLinkSkipWgsl(SPOT_FIRST_BIT)}    let offset = frame.spotPositions[index].
 ${AREA_LIGHT_LOOP_WGSL}  var occlusion = 1.0;
 ${hasBaseMap ? MATERIAL_MAP_OCCLUSION_WGSL : ''}${splat ? '  occlusion *= splatCavity;\n' : ''}${groundVisibility ? (canopy >= 2 ? `  occlusion *= mix(input.groundSky, max(input.groundSky, ${FOLIAGE_MIN_SKY_VISIBILITY}), 1.0 - visibility);\n` : '  occlusion *= input.groundSky;\n') : ''}${wetness?.occlusion ?? ''}${pass?.envLightDecl ?? ''}  var reflected = reflect(-viewDirection, ${layers?.anisotropy ? 'specularNormal' : 'normal'});
   reflected = probeSampleDirection(reflected, input.worldPosition);
-  if (environmentEnabled) {
+${irradianceGrid ? IRRADIANCE_GRID_OCCLUSION_WGSL : ''}  if (environmentEnabled) {
     occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
     let ambientMix = frame.ambientSkyAndMix.w;
     let envTerm = environmentLighting(
@@ -1152,7 +1159,7 @@ ${pass?.envLightIbl ?? ''}    let keyReach = visibility * smoothstep(0.0, 0.12, 
     radiance += surroundingsSpecular;
     blendSpecular += surroundingsSpecular;
 ${pass?.envLightStudio ? pass.envLightStudio : '    radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;\n'}  }
-${lightMap ? LIGHT_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${canopy > 0 ? canopyLightWgsl({ canopy, cascades: Boolean(cascades) }) : ''}${waterMirror?.stateVars ?? ''}${wetness?.worldLight ?? ''}${layerSheenCallWgsl(layers) ?? SHEEN_CALL_WGSL}${layerClearCoatCallWgsl(layers, wear || surfaceCover) ?? clearCoatCallWgsl(wear || surfaceCover)}  radiance += emission;
+${lightMap ? LIGHT_RADIANCE_WGSL : ''}${irradianceGrid ? IRRADIANCE_GRID_RADIANCE_WGSL : ''}${SUBSURFACE_CALL_WGSL}${groundDetail ? MOSS_LIGHT_WGSL : ''}${canopy > 0 ? canopyLightWgsl({ canopy, cascades: Boolean(cascades) }) : ''}${waterMirror?.stateVars ?? ''}${wetness?.worldLight ?? ''}${layerSheenCallWgsl(layers) ?? SHEEN_CALL_WGSL}${layerClearCoatCallWgsl(layers, wear || surfaceCover) ?? clearCoatCallWgsl(wear || surfaceCover)}  radiance += emission;
 ${waterMirror?.afterEmission ?? ''}${water?.afterEmission ?? ''}${waterMirror?.waterHook ?? ''}${water?.finalBlock ?? ''}${FIRE_SMOKE_FRAGMENT_WGSL}${pass?.worldFinal ?? ''}
   // Distance fog, matching the end of the WebGL2 fragment shader. Additive light fades to black instead of glowing.
   let fogDirection = normalize(input.worldPosition - eye);

@@ -337,6 +337,7 @@ export const postTargetMethods = {
       layers: batch.layers,
       splat: batch.splat,
       splatModule: this.splatModule,
+      irradianceGrid: batch.hasIrradianceGrid,
       litMaterialLayout: batch.litMaterialLayout,
       lightMap: batch.hasLightMap,
       retro: batch.retro,
