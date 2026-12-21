@@ -149,3 +149,5 @@ export function installObjectMotionBlur(renderer) {
   if (!renderer.postStages.some(stage => stage.name === STAGE_NAME)) renderer.postStages.push(createObjectMotionStage());
   return renderer;
 }
+
+installObjectMotionBlur.backends = Object.freeze(['webgl2', 'webgpu']);
