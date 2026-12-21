@@ -396,8 +396,9 @@ test('a mode follows a scene and is explicit about backend support', () => {
     const sampledActor = { ...tile('sampled-actor', 0, 1), crowd: {} };
     setCrowdFlushSampler(sampledActor.crowd, part => part.geometry.positions);
     assert.equal(supportsWebGpuGlazeScene([sampledActor], fromEnvironment).supported, true);
-    assert.equal(supportsWebGpuGlazeScene([sampledActor], { ...fromEnvironment, resolveCoplanar: false }).supported, false);
+    assert.equal(supportsWebGpuGlazeScene([sampledActor], { ...fromEnvironment, resolveCoplanar: false }).supported, true);
     setCrowdFlushSampler(sampledActor.crowd, null);
+    assert.equal(supportsWebGpuGlazeScene([sampledActor], { ...fromEnvironment, resolveCoplanar: false }).supported, false);
     const sheets = Array.from({ length: 257 }, (_, i) => tile('sheet' + i, 0, 0.1));
     const renderer = {
       canvas: { width: 640, height: 480 }, device: { limits: { maxTextureArrayLayers: 256 } },
@@ -486,15 +487,16 @@ test('adaptive layers keep the accurate bound and reject excessive work before d
   assert.equal(depthBlock(renderer, 8 * 1048576), null);
 });
 
-test('sampled crowds require an explicit depth mode and mapped transmissive poses draw with or without one', () => {
+test('sampled crowds and mapped transmissive poses draw with or without an explicit depth mode', () => {
   const actor = { ...tile('actor', 0, 1), crowd: {} };
   const options = { hdr: true, resolveCoplanar: coplanarMode('accurate') };
   assert.equal(supportsWebGpuGlazeScene([actor], options).supported, false);
   setCrowdFlushSampler(actor.crowd, part => part.geometry.positions);
   assert.equal(supportsWebGpuGlazeScene([actor], options).supported, true);
-  assert.equal(supportsWebGpuGlazeScene([actor]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([actor]).supported, true);
   setCrowdFlushSampler(actor.crowd, null);
   assert.equal(supportsWebGpuGlazeScene([actor], options).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([actor]).supported, false);
   const glass = tile('glass', 0, 1);
   glass.material = { transmission: 1, thickness: 0.5, map: { image: { width: 2, height: 2 } } };
   glass.morph = { weights: new Float32Array([1]) };

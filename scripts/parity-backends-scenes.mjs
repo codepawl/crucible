@@ -1341,6 +1341,98 @@ const PATCHED_SCENES = Object.freeze([
     recipe: liquidFoamScene,
     patch: () => ({}),
   },
+  // Irradiance grids and crowd deformation (#4363).
+  {
+    name: 'irradiance-grid-room',
+    recipe: plainPbrScene,
+    textures: 'tex-colour',
+    patch: () => ({
+      irradianceGrid: true,
+    }),
+  },
+  {
+    name: 'irradiance-grid-splat',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.geometries = [{ id: 'ground', type: 'box' }];
+      recipe.materials = [{ id: 'terrain', color: [1, 1, 1], metallic: 0, roughness: 0.85 }];
+      recipe.nodes = [{ id: 'hill', geometry: 'ground', material: 'terrain' }];
+      recipe.camera = { eye: [2.6, 2.3, 3.1], target: [0, 0.25, 0], fov: 42, near: 0.1, far: 40 };
+      recipe.environment = { ...recipe.environment, ground: false, world: true, pointLights: [] };
+      delete recipe.motion;
+      return recipe;
+    },
+    patch: () => ({
+      irradianceGrid: true,
+      partFields: [{ names: ['hill'], fields: { hillMesh: true }, materialFields: { splatPreset: true } }],
+    }),
+  },
+  {
+    name: 'crowd-native-pose',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.geometries = [
+        { id: 'actor-box', type: 'box', size: [0.45, 0.85, 0.45] },
+        { id: 'floor-slab', type: 'box', size: [5, 0.1, 4] },
+      ];
+      recipe.materials = [
+        { id: 'red', color: [0.82, 0.28, 0.22], roughness: 0.45 },
+        { id: 'green', color: [0.24, 0.72, 0.36], roughness: 0.45 },
+        { id: 'blue', color: [0.22, 0.48, 0.85], roughness: 0.45 },
+        { id: 'slab', color: [0.68, 0.66, 0.62], roughness: 0.8 },
+      ];
+      recipe.nodes = [
+        { id: 'floor', geometry: 'floor-slab', material: 'slab', translation: [0, -0.48, 0] },
+        { id: 'actor-a', geometry: 'actor-box', material: 'red', translation: [0, 0, 0] },
+        { id: 'actor-b', geometry: 'actor-box', material: 'green', translation: [0, 0, 0] },
+        { id: 'actor-c', geometry: 'actor-box', material: 'blue', translation: [0, 0, 0] },
+      ];
+      recipe.camera = { eye: [0.4, 1.8, 3.8], target: [0.35, 0.25, 0], fov: 42, near: 0.1, far: 40 };
+      recipe.environment = { ...recipe.environment, ground: false };
+      delete recipe.motion;
+      return recipe;
+    },
+    patch: () => ({
+      frame: { time: 0.75 },
+      crowd: {
+        mode: 'native',
+        names: ['actor-a', 'actor-b', 'actor-c'],
+        transform: { joint: 0, stride: 1, velocity: [0.25, 0, -0.15], spacing: [0.75, 0, 0] },
+      },
+    }),
+  },
+  {
+    name: 'crowd-glsl-feedback',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.geometries = [
+        { id: 'actor-box', type: 'box', size: [0.42, 0.8, 0.42] },
+        { id: 'floor-slab', type: 'box', size: [5, 0.1, 4] },
+      ];
+      recipe.materials = [
+        { id: 'amber', color: [0.88, 0.62, 0.22], roughness: 0.4 },
+        { id: 'teal', color: [0.18, 0.68, 0.72], roughness: 0.4 },
+        { id: 'slab', color: [0.68, 0.66, 0.62], roughness: 0.8 },
+      ];
+      recipe.nodes = [
+        { id: 'floor', geometry: 'floor-slab', material: 'slab', translation: [0, -0.45, 0] },
+        { id: 'actor-a', geometry: 'actor-box', material: 'amber', translation: [0, 0, 0] },
+        { id: 'actor-b', geometry: 'actor-box', material: 'teal', translation: [0, 0, 0] },
+      ];
+      recipe.camera = { eye: [0.2, 1.7, 3.6], target: [0.1, 0.2, 0], fov: 42, near: 0.1, far: 40 };
+      recipe.environment = { ...recipe.environment, ground: false };
+      delete recipe.motion;
+      return recipe;
+    },
+    patch: () => ({
+      frame: { time: 0.6 },
+      crowd: {
+        mode: 'glsl',
+        names: ['actor-a', 'actor-b'],
+        code: 'uniform float crowdEnabled;\nmat4 crowdTransform() {\n  mat4 pose = jointMatrix(gl_InstanceID);\n  pose[3].x += 0.9 * float(gl_InstanceID) + 0.2 * sin(time * 2.0);\n  pose[3].y += 0.12 * cos(time + float(gl_InstanceID));\n  return pose;\n}',
+      },
+    }),
+  },
   // Camera-local rain streaks, splashes, paired wetness and frame loops (#4363).
   {
     name: 'rain-streaks-splashes',

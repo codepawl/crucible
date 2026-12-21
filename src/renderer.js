@@ -2422,7 +2422,7 @@ export class CrucibleRenderer {
     const previous = this.windState;
     this.windState = next;
     if (previous.time === next.time && previous.strength === next.strength && previous.loopSeconds === next.loopSeconds) return false;
-    return this.batches.some(batch => batch.castShadow && SWAYING_TAGS.has(batch.parts[0].material.tag));
+    return this.batches.some(batch => batch.castShadow && (batch.crowd || SWAYING_TAGS.has(batch.parts[0].material.tag)));
   }
 
   // Sets the clear colour behind the scene as [red, green, blue] or [red, green, blue, alpha] from 0 to 1; null restores the default.
