@@ -103,14 +103,12 @@ test('wet ground and standing-water puddles draw on WebGPU (#4363)', () => {
   assert.equal(puddled.supported, true);
 });
 
-test('a rainy frame stays on WebGL2, which draws the streaks, the splashes and the wet ground they make (#4363)', () => {
-  for (const rain of [{}, { intensity: 0.6, wetness: 0.8 }, { intensity: 0.4, wetness: null }]) {
-    const result = supportsWebGpuGlazeFrame({ environment: { rain } }, { hdr: true });
-    assert.equal(result.supported, false, JSON.stringify(rain));
-    assert.match(result.reason, /^rain .*\(#4363\)$/);
-    assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { rain } }).supported, false, JSON.stringify(rain));
+test('a rainy frame draws streaks, splashes and paired wetness on WebGPU (#4363)', () => {
+  for (const rain of [{}, { intensity: 0.6, wetness: 0.8 }, { intensity: 0.4, wetness: null }, undefined, null, false]) {
+    assert.equal(supportsWebGpuGlazeFrame({ environment: { rain } }, { hdr: true }).supported, true, JSON.stringify(rain));
+    assert.equal(supportsWebGpuGlazeFrame({ rain }, { hdr: true }).supported, true, JSON.stringify(rain));
+    assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { rain } }).supported, true, JSON.stringify(rain));
   }
-  for (const rain of [undefined, null, false]) assert.equal(supportsWebGpuGlazeFrame({ environment: { rain } }).supported, true, String(rain));
 });
 
 test('cascaded sun shadows draw on WebGPU (#4362)', () => {

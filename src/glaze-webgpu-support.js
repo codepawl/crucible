@@ -347,6 +347,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   explosionProgress: DRAWN,
   assemblyAmount: DRAWN,
   liquid: DRAWN,
+  rain: DRAWN,
 });
 
 // Every environment key the WebGL2 renderer, src/lighting.js and the recipe resolver (ENVIRONMENT_FIELDS) read. Drawn keys
@@ -393,8 +394,8 @@ export const WEBGPU_ENVIRONMENT_RULES = Object.freeze({
   lines: IGNORED,
   clay: IGNORED,
   wind: IGNORED,
-  // Rain draws its streaks and splashes in the WebGL2 blend pass and wets the ground through rain.wetness (src/rain.js).
-  rain: refuse('rain (streaks, splashes and the wet ground it makes) requires WebGL2 (#4363)'),
+  // Camera-local rain streaks, ground splashes and paired wetness draw on WebGPU (src/glaze-webgpu-rain.js).
+  rain: DRAWN,
   referenceImages: IGNORED,
   // Title type and a catalog image painted on a 2D canvas and composited over the finished frame by the preview (src/glaze-webgpu-overlay.js).
   frameOverlay: IGNORED,
