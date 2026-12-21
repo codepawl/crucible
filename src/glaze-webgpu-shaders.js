@@ -678,7 +678,7 @@ function withNormalMapTransform(samplesWgsl) {
   );
 }
 
-export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = null, irradianceGrid = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, canopy = 0, pass = null } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', lightShading = false, deformed = false, hasBaseMap = true, detail = false, lightMap = false, tangents = false, vertexColors = false, groundVisibility = false, wear = false, surfaceCover = false, layers = null, splat = null, irradianceGrid = false, cascades = null, height = null, clip = false, compositeMode = 0, water = null, groundDetail = false, wetness = null, waterMirror = null, cutout = false, reversedDepth = false, retro = 0, hair = false, canopy = 0, toonDefault = 0, pass = null } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
   // `water` is the WGSL of src/glaze-webgpu-water-wgsl.js for a batch that is water or lies under a water body, null for every other batch.
   const waterHeader = water?.header || wetness?.header || '';
@@ -811,7 +811,7 @@ fn illuminate(
   grazingReflectance: f32,
   directSpecularGain: vec3<f32>,
 ) -> LitContribution {
-  let normalLight = max(dot(normal, lightDirection), 0.0);
+  var normalLight = max(dot(normal, lightDirection), 0.0);
   if (normalLight == 0.0) {
     return LitContribution(vec3<f32>(0.0), vec3<f32>(0.0));
   }
@@ -824,7 +824,7 @@ fn illuminate(
 ${lightShading ? LIGHT_VISIBILITY : FULL_VISIBILITY}  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
   ${layers?.anisotropy ? `var specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade${canopy >= 2 ? ` * ${FOLIAGE_SUN_SPECULAR_SCALE}` : ''};\n  if (anisotropyStrength > 0.0) {\n    specular = anisotropicSpecular(normal, viewDirection, lightDirection, halfway, max(alpha, 0.002)) * reflectance${canopy >= 2 ? ` * ${FOLIAGE_SUN_SPECULAR_SCALE}` : ''};\n  }` : `let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain * normalMapSpecularFade${canopy >= 2 ? ` * ${FOLIAGE_SUN_SPECULAR_SCALE}` : ''};`}
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
-  let incident = radiance * normalLight;
+${toonDefault > 0 ? `  let toonScaled = clamp(normalLight, 0.0, 1.0) * f32(${toonDefault});\n  let toonBand = floor(toonScaled);\n  normalLight = (toonBand + smoothstep(0.0, 0.02 * f32(${toonDefault}), toonScaled - toonBand)) / f32(${toonDefault});\n` : ''}  let incident = radiance * normalLight;
   return LitContribution((diffuse + specular) * incident, specular * incident);
 }
 

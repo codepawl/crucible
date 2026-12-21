@@ -422,7 +422,7 @@ export class WebGpuVolumeFog {
   }
 
   ensurePreBloomSceneTarget(width, height) {
-    if (this.preBloomSceneTexture && this.targetWidth === width && this.targetHeight === height) {
+    if (this.preBloomSceneTexture && this.preBloomWidth === width && this.preBloomHeight === height) {
       return this.preBloomSceneView;
     }
     this.preBloomSceneTexture?.destroy?.();
@@ -434,9 +434,47 @@ export class WebGpuVolumeFog {
       usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
     });
     this.preBloomSceneView = this.preBloomSceneTexture.createView();
-    this.targetWidth = width;
-    this.targetHeight = height;
+    this.preBloomWidth = width;
+    this.preBloomHeight = height;
     return this.preBloomSceneView;
+  }
+
+  blitToPreBloom(encoder, sourceView, width, height) {
+    const destinationView = this.ensurePreBloomSceneTarget(width, height);
+    const format = this.renderer.hdrColorFormat;
+    if (!this.preBloomBlitPipeline || this.preBloomBlitFormat !== format) {
+      const module = this.device.createShaderModule({ label: 'glaze-webgpu-volume-prebloom-blit', code: MIP_DOWNSAMPLE_WGSL });
+      this.preBloomBlitPipeline = this.device.createRenderPipeline({
+        label: 'glaze-webgpu-volume-prebloom-blit-pipeline',
+        layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.mipLayout] }),
+        vertex: { module, entryPoint: 'vertexMain' },
+        fragment: { module, entryPoint: 'fragmentMain', targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      });
+      this.preBloomBlitFormat = format;
+    }
+    const bindGroup = this.device.createBindGroup({
+      label: 'glaze-webgpu-volume-prebloom-blit-bg',
+      layout: this.mipLayout,
+      entries: [
+        { binding: 0, resource: sourceView },
+        { binding: 1, resource: this.linearClampSampler },
+      ],
+    });
+    const pass = encoder.beginRenderPass({
+      label: 'glaze-webgpu-volume-prebloom-blit',
+      colorAttachments: [{
+        view: destinationView,
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+        loadOp: 'clear',
+        storeOp: 'store',
+      }],
+    });
+    pass.setPipeline(this.preBloomBlitPipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.draw(3);
+    pass.end();
+    return 1;
   }
 
   ensurePostOutputTarget(width, height) {
@@ -1271,6 +1309,8 @@ export class WebGpuVolumeFog {
     this.preBloomSceneTexture?.destroy?.();
     this.preBloomSceneTexture = null;
     this.preBloomSceneView = null;
+    this.preBloomWidth = 0;
+    this.preBloomHeight = 0;
     this.postOutputTexture?.destroy?.();
     this.postOutputTexture = null;
     this.postOutputView = null;

@@ -5,6 +5,15 @@ import { isBloomActive } from './effects.js';
 import { isAmbientOcclusionActive, WebGpuAmbientOcclusion } from './glaze-webgpu-ambient-occlusion.js';
 import { isAutoExposureActive } from './glaze-webgpu-auto-exposure.js';
 import { isDepthOfFieldActive, WebGpuDepthOfField } from './glaze-webgpu-depth-of-field.js';
+import {
+  disposeWebGpuPostStages,
+  ensureNonHdrPostStageSource,
+  hasActiveWebGpuPostStages,
+  installWebGpuInitialPasses,
+  recordWebGpuPostStages,
+  releaseWebGpuPostStageTargets,
+  webGpuPostStagesNeedDepth,
+} from './glaze-webgpu-installed-passes.js';
 import { LOCAL_SHADOW_ATLAS_BINDING, LOCAL_SHADOW_UNIFORM_BINDING } from './glaze-webgpu-local-shadows.js';
 import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook } from './glaze-webgpu-look.js';
 import { isAnyMotionBlurActive, isObjectMotionBlurActive, previousViewProjectionOf, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
@@ -57,7 +66,7 @@ function frameKindFor(renderer, batch, mirror) {
 }
 
 export const postTargetMethods = {
-  initPostOptions(options) {
+  initPostOptions(options, passModules = null) {
     this.depth = Boolean(options.depth && !this.benchmark);
     this.defaultLook = this.benchmark ? null : (options.look ?? options.environment?.look ?? null);
     this.look = null;
@@ -83,6 +92,45 @@ export const postTargetMethods = {
     this.fogFieldDirty = false;
     this.volumeFog = null;
     this.volumeShadowWanted = false;
+    this.postStages = [];
+    this.initialPasses = this.benchmark ? null : (options.passes ?? null);
+    this.passModules = this.benchmark ? null : passModules;
+    this.toonDefault = 0;
+    this.webGpuPostStageState = null;
+    this.webGpuPostStageCopy = null;
+  },
+
+  installInitialPasses() {
+    installWebGpuInitialPasses(this, this.initialPasses);
+  },
+
+  installWebGpuMeshBlend() {
+    if (!this.passModules?.meshBlend) {
+      throw new TypeError('WebGPUGlazeRenderer: installMeshBlend needs the mesh blend module. Create the renderer with WebGPUGlazeRenderer.create({ passes: [installMeshBlend] }) or pass passModules.meshBlend.');
+    }
+    return this.passModules.meshBlend.installWebGpuMeshBlend(this);
+  },
+
+  installWebGpuPixelGrid() {
+    if (!this.passModules?.pixelGrid) {
+      throw new TypeError('WebGPUGlazeRenderer: installPixelGrid needs the pixel grid module. Create the renderer with WebGPUGlazeRenderer.create({ passes: [installPixelGrid] }) or pass passModules.pixelGrid.');
+    }
+    return this.passModules.pixelGrid.installWebGpuPixelGrid(this);
+  },
+
+  installWebGpuLineArt() {
+    if (!this.passModules?.lineArt) {
+      throw new TypeError('WebGPUGlazeRenderer: installLineArt needs the line art module. Create the renderer with WebGPUGlazeRenderer.create({ passes: [installRenderPasses, installLineArt] }) or pass passModules.lineArt.');
+    }
+    return this.passModules.lineArt.installWebGpuLineArt(this);
+  },
+
+  resolveNonHdrDestination(frame, width, height, swapView) {
+    return hasActiveWebGpuPostStages(this, frame) ? ensureNonHdrPostStageSource(this, width, height).view : swapView;
+  },
+
+  recordPostStages(encoder, frame, effects, environment, width, height, pixelsPerUnit, swapView) {
+    return recordWebGpuPostStages(this, encoder, frame, effects, environment, width, height, pixelsPerUnit, swapView);
   },
 
   get depthTexture() {
@@ -134,6 +182,7 @@ export const postTargetMethods = {
 
   disposePostTargets() {
     this.releasePostTargets();
+    disposeWebGpuPostStages(this);
     this.webGpuPasses?.dispose?.();
     this.webGpuPasses = null;
     this.waterMirror?.dispose?.();
@@ -261,9 +310,10 @@ export const postTargetMethods = {
     const waterRefract = !mirror && Boolean(batch.water?.refractive);
     const wet = this.lighting.wetness > 0;
     const { puddles, puddleMask, waterReflect, kind: frameLayoutKey } = frameKindFor(this, batch, mirror);
+    const toonDefault = this.toonDefault ?? 0;
     const baseKey = blendMode === 'cutout' ? batch.cutoutPipelineKey : blendMode === 'opaque' ? batch.opaquePipelineKey : batch.blendPipelineKey;
     const sampleTag = mirror ? `:m${colorFormat}` : '';
-    const key = `${baseKey}${waterRefract ? ':wrefr' : ''}${wet ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirror ? ':mclip' : ''}${batch.groundDetail ? ':ground' : ''}${sampleTag}`;
+    const key = `${baseKey}${waterRefract ? ':wrefr' : ''}${wet ? ':wet' : ''}${puddles ? (puddleMask ? ':pmask' : ':pud') : ''}${waterReflect ? ':wref' : ''}${mirror ? ':mclip' : ''}${batch.groundDetail ? ':ground' : ''}${toonDefault > 0 ? `:toon${toonDefault}` : ''}${sampleTag}`;
     const cached = this.pipelines.litPipelines.get(key);
     if (cached) return { key, pipeline: cached };
     const frameLayout = frameLayoutKey === 'pmask'
@@ -306,6 +356,7 @@ export const postTargetMethods = {
       retro: batch.retro,
       hair: batch.hair,
       canopy: batch.canopy,
+      toonDefault,
       colorFormat,
       depthFormat: this.depthFormat,
       samples,
@@ -395,6 +446,7 @@ export const postTargetMethods = {
     if (!frame.emissionMaskPass && !postTarget?.skipCopy) {
       const swapView = postTarget?.view ?? this.backend.context.getCurrentTexture().createView();
       totalDraws += passes.recordCopyToSwap(encoder, swapView);
+      if (postTarget?.present) totalDraws += postTarget.present(encoder);
     }
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = totalDraws;
@@ -464,7 +516,7 @@ export const postTargetMethods = {
   },
 
   volumeDestinationView(postState) {
-    if (postState?.preBloomVolumes) {
+    if (postState?.preBloomVolumes && !this.postStages.length) {
       return this.volumeFog.ensurePreBloomSceneTarget(this.targetWidth, this.targetHeight);
     }
     return this.hdrResolveView;
@@ -476,6 +528,9 @@ export const postTargetMethods = {
       drawCalls += this.volumeFog.recordMeshVolumes(encoder, frame, width, height);
     }
     if (postState.preBloomVolumes) {
+      if (this.postStages.length) {
+        drawCalls += this.volumeFog.blitToPreBloom(encoder, this.hdrResolveView, width, height);
+      }
       drawCalls += this.volumeFog.recordPreBloom(encoder, frame, environment, width, height);
     }
     return drawCalls;
@@ -544,7 +599,7 @@ export const postTargetMethods = {
       ambientOcclusionActive,
       preBloomVolumes,
       postVolumes,
-      keepDepth: this.depth || depthOfFieldActive || motionBlurActive || ambientOcclusionActive || Boolean(volumeFrame?.needsDepth),
+      keepDepth: this.depth || depthOfFieldActive || motionBlurActive || ambientOcclusionActive || Boolean(volumeFrame?.needsDepth) || webGpuPostStagesNeedDepth(this, frame),
     };
   },
 
@@ -557,6 +612,7 @@ export const postTargetMethods = {
     this.depthReadback?.dispose?.();
     this.webGpuPasses?.releaseTargets?.();
     this.volumeFog?.releaseTargets?.();
+    releaseWebGpuPostStageTargets(this);
     this.bloomChain = null;
     this.depthOfField = null;
     this.motionBlur = null;

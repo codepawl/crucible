@@ -1341,6 +1341,43 @@ const PATCHED_SCENES = Object.freeze([
     recipe: liquidFoamScene,
     patch: () => ({}),
   },
+  // Installed passes parity (#4364): mesh blend, pixel grid, and line art (outlines, hatch, nodes, polylines, toon).
+  {
+    name: 'pass-mesh-blend',
+    recipe: plainPbrScene,
+    patch: () => ({
+      partFields: [
+        { names: ['drum', 'cradle'], fields: { blend: { radius: 0.25 } } },
+      ],
+    }),
+  },
+  {
+    name: 'pass-pixel-grid-ortho',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.camera = { eye: [2.43, 1.87, 3.61], target: [0.05, 0.35, 0], up: [0, 1, 0], projection: 'orthographic', orthoScale: 3.6 };
+      return recipe;
+    },
+    patch: () => ({
+      pixelGrid: { width: 160, height: 90, pad: 2 },
+    }),
+  },
+  {
+    name: 'pass-pixel-grid-perspective',
+    recipe: plainPbrScene,
+    patch: () => ({
+      pixelGrid: { width: 192, height: 108, pad: 2 },
+    }),
+  },
+  {
+    name: 'pass-line-art-outlines',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = { ...recipe.environment, lines: { width: 2, color: [0.02, 0.02, 0.02], boundaries: true, creaseAngle: 35, depthJump: 0.08 } };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
   // Global volume fog with sun shafts, point/spot light scattering and glow (#4363).
   {
     name: 'volume-fog-basic',
@@ -1564,6 +1601,71 @@ const PATCHED_SCENES = Object.freeze([
     },
     patch: () => ({
       frame: { time: 1.2, volumeExplosion: true, explosionProgress: 0.72 },
+    }),
+  },
+  {
+    name: 'pass-line-art-darken-hatch',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = {
+        ...recipe.environment,
+        lines: {
+          width: 2,
+          colorMode: 'darken',
+          darkenFactor: 0.45,
+          silhouetteSide: 'front',
+          convexHighlight: 0.35,
+          hatch: { density: 16, angle: 45, width: 1.2, cross: true, threshold: 0.55 },
+        },
+      };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'pass-line-art-nodes-polylines',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = {
+        ...recipe.environment,
+        lines: {
+          width: 1.8,
+          color: [0.03, 0.03, 0.04],
+          nodes: {
+            plinth: { lines: false },
+            cradle: { silhouetteOnly: true, color: [0.75, 0.12, 0.08] },
+          },
+          polylines: [
+            { points: [[-1.1, 0.85, 0.2], [0, 1.35, 0.2], [1.1, 0.85, 0.2]], color: [0.95, 0.2, 0.1], width: 2.5, style: 'solid', depthTest: true },
+            { points: [[-1.2, 0.5, 0.8], [1.2, 0.5, 0.8]], color: [0.1, 0.55, 0.95], width: 2.5, style: 'dashed', dashLength: 12, gapLength: 6, depthTest: false },
+            { points: [[-1.0, 0.2, 0.9], [1.0, 0.2, 0.9]], color: [0.1, 0.75, 0.35], width: 3, style: 'dotted', gapLength: 8, depthTest: false },
+            { points: [[-0.9, 1.05, -0.2], [0.9, 1.05, -0.2]], color: [0.95, 0.72, 0.1], width: 1.8, style: 'double', gapLength: 4, depthTest: true },
+          ],
+        },
+      };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'pass-line-art-toon',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = { ...recipe.environment, lines: { width: 1.8, toon: 4 } };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'pass-combo-blend-lines-grid',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = { ...recipe.environment, lines: { width: 1.5, creaseAngle: 35 } };
+      return recipe;
+    },
+    patch: () => ({
+      partFields: [{ names: ['drum', 'cradle'], fields: { blend: { radius: 0.2 } } }],
+      pixelGrid: { width: 240, height: 135, pad: 2 },
     }),
   },
   // Irradiance grids and crowd deformation (#4363).

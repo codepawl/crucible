@@ -21,6 +21,7 @@ import { splatRefusal } from './glaze-webgpu-splat-support.js';
 import { surfaceCoverRefusal } from './glaze-webgpu-surface-cover.js';
 import { irradianceGridRefusal } from './glaze-webgpu-irradiance-grid.js';
 import { isValidLoop, isValidWindNumber } from './glaze-webgpu-foliage.js';
+import { supportsWebGpuPasses } from './glaze-webgpu-installed-passes.js';
 import { sharedWebGpuDevice } from './webgpu-device.js';
 
 const isEmpty = value => value === undefined || value === null;
@@ -92,8 +93,8 @@ export const WEBGPU_OPTION_RULES =Object.freeze({
   reversedDepth: DRAWN,
   // The WebGPU renderer builds every pipeline with the synchronous createRenderPipeline, so no frame draws with a stand-in.
   exactFrames: IGNORED,
-  // The WebGPU renderer has no pass hook yet, so any installed pass would be dropped, whatever it declares.
-  passes: refuse('installed render passes require WebGL2 until the WebGPU renderer runs them (#4364)', isEmptyList),
+  // Passes that declare `backends` including `'webgpu'` run through WebGPUGlazeRenderer (#4364); undeclared or WebGL2-only passes stay on WebGL2.
+  passes: refuse('installed render passes require WebGL2 unless each pass declares backends including "webgpu" (#4364)', supportsWebGpuPasses),
 });
 
 export const WEBGPU_MATERIAL_RULES = Object.freeze({
@@ -230,6 +231,7 @@ export const WEBGPU_PART_RULES = Object.freeze({
   userData: IGNORED,
   extras: IGNORED,
   assembly: refuse('assembly needs finite offset and detailOffset vectors (#4363)', value => isEmpty(value) || isValidAssembly(value)),
+  blend: DRAWN,
   clipPlanes: DRAWN,
   crowd: DRAWN,
   holdout: DRAWN,
@@ -348,6 +350,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   explosionProgress: DRAWN,
   assemblyAmount: DRAWN,
   liquid: DRAWN,
+  lines: DRAWN,
   rain: DRAWN,
 });
 

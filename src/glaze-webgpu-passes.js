@@ -205,7 +205,24 @@ export class WebGpuRenderPasses {
     this.auxTextureCache = new Map();
     this.auxTextures = [];
     this.ownedBuffers = [];
+    this.rawModeBuffers = new Map();
     this.orderCache = null;
+  }
+
+  rawModeUniformBuffer(passMode) {
+    let buffer = this.rawModeBuffers.get(passMode);
+    if (buffer) return buffer;
+    const floats = new Float32Array(PASS_FRAME_UNIFORM_FLOATS);
+    floats[0] = passMode;
+    floats[1] = 100;
+    buffer = this.device.createBuffer({
+      label: `glaze-webgpu-pass-raw-mode-${passMode}`,
+      size: PASS_FRAME_UNIFORM_FLOATS * 4,
+      usage: gpuBufferUsageFlags().UNIFORM | gpuBufferUsageFlags().COPY_DST,
+    });
+    this.device.queue.writeBuffer(buffer, 0, floats);
+    this.rawModeBuffers.set(passMode, buffer);
+    return buffer;
   }
 
   ensureOrder() {
@@ -320,7 +337,7 @@ export class WebGpuRenderPasses {
     this.device.queue.writeBuffer(this.deltaBuffer, 0, this.deltaData, 0, (count + 1) * 16);
   }
 
-  createFrameBindGroup(batch) {
+  createFrameBindGroup(batch, passFrameUniformBuffer = this.passFrameUniformBuffer) {
     const renderer = this.renderer;
     const environment = renderer.activeEnvironment ?? renderer.fallbackEnvironment;
     const tintView = renderer.tintShadowTextureView ?? renderer.fallbackTintTextureView;
@@ -344,7 +361,7 @@ export class WebGpuRenderPasses {
         { binding: PROBE_BINDING, resource: { buffer: probeEntry ? probeEntry.uniformBuffer : renderer.noProbeUniforms } },
         { binding: LOCAL_SHADOW_ATLAS_BINDING, resource: renderer.localShadows.atlasView },
         { binding: LOCAL_SHADOW_UNIFORM_BINDING, resource: { buffer: renderer.localShadows.uniformBuffer } },
-        { binding: PASS_FRAME_UNIFORM_BINDING, resource: { buffer: this.passFrameUniformBuffer } },
+        { binding: PASS_FRAME_UNIFORM_BINDING, resource: { buffer: passFrameUniformBuffer } },
         { binding: PASS_DELTAS_STORAGE_BINDING, resource: { buffer: this.deltaBuffer } },
       ],
     });
@@ -550,7 +567,7 @@ export class WebGpuRenderPasses {
     this.device.queue.writeBuffer(this.passFrameUniformBuffer, 0, floats);
   }
 
-  recordDraws(encoder, passMode, passName, frame, environment, pixelsPerUnit) {
+  recordDraws(encoder, passMode, passName, frame, environment, pixelsPerUnit, { colorView = null, batchFilter = null, preserveLastObjectId = false } = {}) {
     const renderer = this.renderer;
     const width = renderer.targetWidth;
     const height = renderer.targetHeight;
@@ -560,7 +577,9 @@ export class WebGpuRenderPasses {
     if (passMode === WEBGPU_RENDER_PASS_MODES.velocity) {
       this.uploadVelocityDeltas(frame, orderedParts);
     }
-    this.writePassUniforms(passMode, frame, environment);
+    const useRawBuffer = Boolean(colorView) && passMode <= LAST_RAW_PASS_MODE && passMode !== WEBGPU_RENDER_PASS_MODES.depth;
+    const passUniformBuffer = useRawBuffer ? this.rawModeUniformBuffer(passMode) : this.passFrameUniformBuffer;
+    if (!useRawBuffer) this.writePassUniforms(passMode, frame, environment);
 
     const clear = WEBGPU_PASS_BACKGROUNDS[passName] ?? DEFAULT_BACKGROUND;
     const reversed = Boolean(renderer.reversedDepth);
@@ -571,7 +590,7 @@ export class WebGpuRenderPasses {
     const pass = encoder.beginRenderPass({
       label: `glaze-webgpu-pass-${passName}`,
       colorAttachments: [{
-        view: this.colorView,
+        view: colorView ?? this.colorView,
         clearValue: { r: clear[0], g: clear[1], b: clear[2], a: clear[3] },
         loadOp: 'clear',
         storeOp: 'store',
@@ -580,7 +599,7 @@ export class WebGpuRenderPasses {
         view: this.depthView,
         depthClearValue: reversed ? 0.0 : 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: renderer.passSupport?.overlay ? 'store' : 'discard',
+        depthStoreOp: !colorView && renderer.passSupport?.overlay ? 'store' : 'discard',
       },
     });
 
@@ -592,6 +611,7 @@ export class WebGpuRenderPasses {
 
     for (const batch of renderer.rankedBatches ?? renderer.batches) {
       if (!this.drawsBatch(batch, passMode)) continue;
+      if (batchFilter && !batchFilter(batch)) continue;
       const resolved = this.pipelineFor(batch, passKind, colorFormat);
       if (resolved.key !== activePipelineKey) {
         pass.setPipeline(resolved.pipeline);
@@ -601,7 +621,7 @@ export class WebGpuRenderPasses {
       if (probeKey !== activeFrameKey) {
         let frameGroup = frameBindGroups.get(probeKey);
         if (!frameGroup) {
-          frameGroup = this.createFrameBindGroup(batch);
+          frameGroup = this.createFrameBindGroup(batch, passUniformBuffer);
           frameBindGroups.set(probeKey, frameGroup);
         }
         pass.setBindGroup(0, frameGroup);
@@ -661,10 +681,12 @@ export class WebGpuRenderPasses {
     }
     pass.end();
 
-    if (passMode === WEBGPU_RENDER_PASS_MODES.objectId && !isFloat) {
-      this.lastObjectId = { width, height, viewProjection: Float32Array.from(renderer.viewProjection), view: this.colorView };
-    } else {
-      this.lastObjectId = null;
+    if (!preserveLastObjectId) {
+      if (passMode === WEBGPU_RENDER_PASS_MODES.objectId && !isFloat && !colorView) {
+        this.lastObjectId = { width, height, viewProjection: Float32Array.from(renderer.viewProjection), view: this.colorView };
+      } else {
+        this.lastObjectId = null;
+      }
     }
     return { drawCalls, trianglesDrawn };
   }
@@ -709,6 +731,8 @@ export class WebGpuRenderPasses {
     this.releaseTargets();
     this.passFrameUniformBuffer?.destroy?.();
     this.deltaBuffer?.destroy?.();
+    for (const buffer of this.rawModeBuffers.values()) buffer?.destroy?.();
+    this.rawModeBuffers.clear();
     for (const buffer of this.ownedBuffers) buffer?.destroy?.();
     for (const texture of this.auxTextures) texture?.destroy?.();
     this.ownedBuffers = [];

@@ -12,24 +12,24 @@
 
 import { registerShaderFeatureCode, shaderTransforms } from './shader-registry.js';
 import { backendFor } from './glaze-backend.js';
+import {
+  MESH_BLEND_CAPABILITIES,
+  MESH_BLEND_LIMITS,
+  MESH_BLEND_MAXIMUM_PIXEL_RADIUS,
+  MESH_BLEND_TABLE_WIDTH,
+  MESH_BLEND_TAPS,
+  blendRadiusTable,
+  meshBlendSpiralTaps,
+  normalizeBlend,
+} from './mesh-blend-constants.js';
 
-export const MESH_BLEND_LIMITS = Object.freeze({ radius: Object.freeze([0.005, 2]) });
-export const MESH_BLEND_TAPS = Object.freeze({ count: 24, angleStep: 2.39996323 });
+export { MESH_BLEND_LIMITS, MESH_BLEND_TAPS, MESH_BLEND_CAPABILITIES, normalizeBlend, blendRadiusTable };
 const TAP_COUNT = MESH_BLEND_TAPS.count;
-const MAXIMUM_PIXEL_RADIUS = 40;
-const TABLE_WIDTH = 1024;
+const MAXIMUM_PIXEL_RADIUS = MESH_BLEND_MAXIMUM_PIXEL_RADIUS;
+const TABLE_WIDTH = MESH_BLEND_TABLE_WIDTH;
 
-// The taps lie on a golden-angle spiral, denser near the pixel; a tap's weight falls off with its distance. The shader reads
-// them from a constant table, so it computes no square root, sine or cosine per tap.
-function spiralTaps() {
-  return Array.from({ length: TAP_COUNT }, (unused, index) => {
-    const fraction = Math.sqrt((index + 0.5) / TAP_COUNT);
-    const angle = index * MESH_BLEND_TAPS.angleStep;
-    return [Math.cos(angle) * fraction, Math.sin(angle) * fraction, 1 - fraction];
-  });
-}
 const glslFloat = value => (Number.isInteger(value) ? `${value}.0` : String(Math.fround(value)));
-const TAPS = spiralTaps();
+const TAPS = meshBlendSpiralTaps();
 const TAP_TABLE = TAPS.map(tap => `vec3(${tap.map(glslFloat).join(', ')})`).join(', ');
 const TAP_TOTAL_WEIGHT = glslFloat(TAPS.reduce((sum, tap) => sum + tap[2], 0));
 
@@ -40,36 +40,6 @@ void main() {
   vec2 position = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
 }`;
-
-/** Checks a part's `blend` option and returns it normalized: { radius } in metres. */
-export function normalizeBlend(input) {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-    throw new TypeError('blend must be an object such as { "radius": 0.15 }.');
-  }
-  for (const key of Object.keys(input)) {
-    if (key !== 'radius') throw new RangeError(`blend has no field ${key}. Fix: use { "radius": metres }.`);
-  }
-  const [minimum, maximum] = MESH_BLEND_LIMITS.radius;
-  if (typeof input.radius !== 'number' || !(input.radius >= minimum && input.radius <= maximum)) {
-    throw new RangeError(`blend.radius must be a number of metres between ${minimum} and ${maximum}.`);
-  }
-  return { radius: input.radius };
-}
-
-/**
- * The radius each object ID mixes over, indexed by ID (slot 0 is the background): the parts the ID pass numbers in order.
- * A part's own `blend` wins; `radii` maps a part name to a radius for hosts whose parts do not carry the option (a recipe's nodes).
- */
-export function blendRadiusTable(parts, radii = new Map()) {
-  const table = new Float32Array(parts.length + 1);
-  parts.forEach((part, index) => {
-    table[index + 1] = part.blend?.radius ?? radii.get(part.name) ?? 0;
-  });
-  return table;
-}
-
-// What scene_capabilities reports: one line, since every byte there is paid on each call. The limits are in the docs.
-export const MESH_BLEND_CAPABILITIES = 'nodes[].blend {radius: metres 0.005-2} softens seams; needs depth; docs/mesh-blend.md';
 
 // tapOffsets holds each tap's offset at a radius of one pixel (x, y) and its weight (z). partAt needs no depth fetch: the ID
 // attachment is cleared to zero each frame, which fails the checksum, so the background reads as no part. The multisample
@@ -226,6 +196,7 @@ function createPartTarget(backend, width, height) {
  */
 export function installMeshBlend(renderer) {
   if (renderer.meshBlend) return renderer;
+  if (typeof renderer.installWebGpuMeshBlend === 'function') return renderer.installWebGpuMeshBlend();
   const backend = backendFor(renderer);
   const state = { active: false, table: null };
   let program = null;
@@ -384,3 +355,5 @@ export function installMeshBlend(renderer) {
   renderer.meshBlend = { limits: MESH_BLEND_LIMITS, radii: new Map() };
   return renderer;
 }
+
+installMeshBlend.backends = Object.freeze(['webgl2', 'webgpu']);

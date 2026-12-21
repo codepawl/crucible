@@ -1077,10 +1077,7 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
-  if (scene.environment.lines) return 'line art draws on WebGL2';
   if (scene.postPasses?.length) return 'user passes run on WebGL2';
-  if (scene.pixelGrid) return 'the pixel grid draws on WebGL2';
-  if (scene.exportRecipe?.().nodes?.some(node => node.blend !== undefined)) return 'mesh blend draws on WebGL2';
   return null;
 }
 
@@ -1120,14 +1117,14 @@ function initializeRenderer(scene, options, pin = null) {
 function initializeWebGpuRenderer(scene, options) {
   if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
   canvasContext = 'webgpu';
-  const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
+  const renderer = installRenderPasses(createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform }));
   if (agentSceneModuleLoaded('waterReflection')) {
     agentSceneModule('waterReflection').attachWetMirror(renderer, scene.parts);
   }
-  if (agentSceneModuleLoaded('rain')) {
-    agentSceneModule('rain').installRain(renderer);
-  }
-  return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
+  const withMeshBlend = installMeshBlend(renderer);
+  const withRain = agentSceneModuleLoaded('rain') ? agentSceneModule('rain').installRain(withMeshBlend) : withMeshBlend;
+  const withPasses = agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('lineArt').installLineArt(withRain));
+  return installCoplanarDiagnostics(withPasses, null, coplanarCarryFor(scene));
 }
 
 function initializeWebGl2Renderer(scene, options) {

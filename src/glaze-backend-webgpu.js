@@ -46,6 +46,7 @@ import { TranslucentOrder } from './translucent-order.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { resolveEffects } from './effects.js';
 import { postTargetMethods } from './glaze-webgpu-post-targets.js';
+import { loadWebGpuPassModules } from './glaze-webgpu-installed-passes.js';
 import { recordWebGpuPostPass } from './glaze-webgpu-post-pass.js';
 import { POST_UNIFORM_BYTES, POST_UNIFORM_FLOATS } from './glaze-webgpu-post.js';
 
@@ -90,7 +91,7 @@ export class WebGPUGlazeRenderer {
    * Use WebGPUGlazeRenderer.create, which loads the cascade module when `options.shadowCascades` is set. A caller that
    * constructs the renderer itself with cascades passes that module, `await import('./glaze-webgpu-cascades.js')`.
    */
-  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, waterReflectionModule = null, splatModule = null, glassModule = null, volumeFogModule = null, benchmarkModule = null, crowdFeedbackModule = null } = {}) {
+  constructor(backend, parts, options = {}, { cascadeModule = null, probeModule = null, heightModule = null, waterModule = null, waterReflectionModule = null, splatModule = null, glassModule = null, volumeFogModule = null, benchmarkModule = null, crowdFeedbackModule = null, passModules = null } = {}) {
     this.backend = backend;
     this.device = backend.device;
     this.gpu = backend.gpu;
@@ -107,7 +108,7 @@ export class WebGPUGlazeRenderer {
     this.ground = options.ground ?? true;
     this.hdr = Boolean(options.hdr && !this.benchmark);
     this.reversedDepth = Boolean(!this.benchmark && options.reversedDepth !== false);
-    this.initPostOptions(options);
+    this.initPostOptions(options, passModules);
     this.compactColor = options.compactColor ?? true;
     this.culling = options.culling ?? true;
     const { lodPixelError = DEFAULT_LOD_PIXEL_ERROR } = options;
@@ -207,8 +208,9 @@ export class WebGPUGlazeRenderer {
     const splatModule = !benchmark && parts.some(part => part.material?.layers) ? await import('./glaze-webgpu-splat.js') : null;
     const volumeFogModule = !benchmark && options.hdr ? await import('./glaze-webgpu-volume-fog.js') : null;
     const crowdFeedbackModule = !benchmark && parts.some(part => Boolean(part?.crowd)) && !options.resolveCoplanar ? await import('./flush-crowd-feedback.js') : null;
+    const passModules = benchmark ? null : await loadWebGpuPassModules(parts, options);
     const backend = await WebGPUGlazeBackend.create(canvas, { transparent: Boolean(options.transparent) });
-    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, waterReflectionModule, splatModule, glassModule: benchmark ? null : await loadWebGpuGlassModule(parts), volumeFogModule, benchmarkModule, crowdFeedbackModule });
+    return new WebGPUGlazeRenderer(backend, parts, options, { cascadeModule, probeModule, heightModule, waterModule, waterReflectionModule, splatModule, glassModule: benchmark ? null : await loadWebGpuGlassModule(parts), volumeFogModule, benchmarkModule, crowdFeedbackModule, passModules });
   }
 
   initializeResources() {
@@ -280,6 +282,7 @@ export class WebGPUGlazeRenderer {
       layout: this.layouts.skyFrameBindGroupLayout,
       entries: [{ binding: 0, resource: { buffer: this.frameUniformBuffer } }],
     });
+    this.installInitialPasses();
   }
 
   ensureEnvironment(map) {
@@ -453,7 +456,7 @@ export class WebGPUGlazeRenderer {
         label: 'glaze-webgpu-hdr-resolve',
         size: [width, height, 1],
         format: this.hdrColorFormat,
-        usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING,
+        usage: usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING | (usage.COPY_SRC ?? 0x01) | (usage.COPY_DST ?? 0x02),
       });
       this.hdrResolveView = this.hdrResolveTexture.createView();
       device.queue.writeBuffer(this.postUniformBuffer, 0, new Float32Array([width, height, 0, 0]));
@@ -1219,7 +1222,7 @@ export class WebGPUGlazeRenderer {
     // A frame that blurs resolves into the depth of field texture (or the motion blur one), and the blur passes write the frame bloom and the post pass read.
     const sceneDestination = this.volumeDestinationView(postState);
     const blurSource = depthOfFieldActive ? this.depthOfField.sceneView : (motionBlurActive ? this.motionBlur.sceneView : sceneDestination);
-    const resolveDestination = this.hdr ? blurSource : swapView;
+    const resolveDestination = this.hdr ? blurSource : this.resolveNonHdrDestination(frame, width, height, swapView);
     const colorAttachment = this.samples > 1
       ? {
           view: this.msaaColorView,
@@ -1379,6 +1382,7 @@ export class WebGPUGlazeRenderer {
     if (motionBlurActive) {
       drawCalls += this.recordWebGpuMotionBlur(encoder, frame, effects, environment, width, height, pixelsPerUnit, sceneDestination);
     }
+    if (this.postStages.length) drawCalls += this.recordPostStages(encoder, frame, effects, environment, width, height, pixelsPerUnit, swapView);
     if (volumeFrame) drawCalls += this.recordWebGpuPreBloomVolumes(encoder, frame, environment, volumeFrame, postState, width, height);
     if (ambientOcclusionActive) {
       drawCalls += this.ambientOcclusion.record(encoder, {
@@ -1394,6 +1398,7 @@ export class WebGPUGlazeRenderer {
     if (postVolumesResult) drawCalls += postVolumesResult.drawCalls;
 
     if (this.hdr) drawCalls += recordWebGpuPostPass(this, encoder, swapView, { width, height, effects, frame, volumePost: postVolumesResult?.volumePost ?? null, ...(postTarget ? { pipeline: postTarget.pipeline } : {}) });
+    if (postTarget?.present) drawCalls += postTarget.present(encoder);
 
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = drawCalls + (glassPass?.drawCalls ?? 0);
