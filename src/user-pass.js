@@ -641,3 +641,5 @@ export function installUserPasses(renderer) {
   };
   return renderer;
 }
+
+installUserPasses.backends = Object.freeze(['webgl2']);

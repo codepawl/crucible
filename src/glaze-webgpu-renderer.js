@@ -1,4 +1,5 @@
 import { WebGPUGlazeRenderer, supportsWebGpuGlazeScene } from './glaze-backend-webgpu.js';
+import { installWebGl2InitialPasses } from './glaze-webgpu-installed-passes.js';
 import { withDepthMode } from './glaze-webgpu-support.js';
 import { isWebGpuAvailable } from './webgpu-device.js';
 
@@ -6,7 +7,9 @@ export * from './glaze-backend-webgpu.js';
 
 async function createWebGl2Fallback(canvas, parts, rendererOptions) {
   const { CrucibleRenderer } = await import('./renderer.js');
-  return new CrucibleRenderer(canvas, parts, await withDepthMode(parts, rendererOptions));
+  const { passes, ...options } = rendererOptions;
+  const renderer = new CrucibleRenderer(canvas, parts, await withDepthMode(parts, options));
+  return installWebGl2InitialPasses(renderer, passes);
 }
 
 /**

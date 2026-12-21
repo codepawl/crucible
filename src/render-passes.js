@@ -449,3 +449,5 @@ export function installRenderPasses(renderer) {
   };
   return renderer;
 }
+
+installRenderPasses.backends = Object.freeze(['webgl2', 'webgpu']);

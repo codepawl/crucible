@@ -22,6 +22,9 @@ import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-cat
 import { parseRadianceHdr } from '../src/hdri.js';
 import { parseCube } from '../src/view-transform.js';
 import { installRenderPasses } from '../src/render-passes.js';
+import { installMeshBlend } from '../src/mesh-blend.js';
+import { installPixelGrid } from '../src/pixel-grid.js';
+import { installLineArt } from '../src/line-art.js';
 import { installObjectMotionBlur, packObjectMotion, sampleWorldMatrices } from '../src/object-motion-blur.js';
 import { withWireframe } from '../src/wireframe-pass.js';
 import { applyWaterReflection, attachWaterReflection, attachWetMirror, wetMirrorSurface } from '../src/water-reflection.js';
@@ -77,8 +80,8 @@ function frameFor(scene, options, time) {
 
 // WebGL2 draws depth of field in an optional stage that reads the scene depth, and skips ambient occlusion without a depth target:
 // the MCP preview builds its WebGL2 renderer with depth and the stages for every frame, so a frame that reads the depth does here.
-function createWebGl2Renderer(canvas, parts, options, frame, needsObjectMotion) {
-  if (effectsNeedingDepth(frame.effects).length === 0 && !needsObjectMotion) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
+function createWebGl2Renderer(canvas, parts, options, frame, needsDepthPass) {
+  if (effectsNeedingDepth(frame.effects).length === 0 && !needsDepthPass) return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2' });
   return createGlazeRenderer(canvas, parts, { ...options, backend: 'webgl2', depth: true }).then(installCameraEffects);
 }
 
@@ -668,6 +671,16 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     ...(patch?.environment ? { environment: { ...baseOptions.environment, ...patch.environment } } : {}),
   };
   const frame = { ...frameFor(scene, options, time), ...patch?.frame };
+  const needsMeshBlend = Boolean(patch?.meshBlend) || parts.some(part => Boolean(part.blend));
+  const needsLineArt = Boolean(frame.lines);
+  const pixelGrid = scene.pixelGrid ?? patch?.pixelGrid ?? null;
+  const installedPasses = [
+    ...(needsLineArt ? [installRenderPasses] : []),
+    ...(needsMeshBlend ? [installMeshBlend] : []),
+    ...(needsLineArt ? [installLineArt] : []),
+    ...(pixelGrid ? [installPixelGrid] : []),
+  ];
+  if (installedPasses.length > 0) options.passes = [...(options.passes ?? []), ...installedPasses];
   const sceneVerdict = supportsWebGpuGlazeScene(parts, options);
   const frameVerdict = supportsWebGpuGlazeFrame(frame, options);
   const reasons = [...new Set([...sceneVerdict.reasons, ...frameVerdict.reasons])];
@@ -677,14 +690,23 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
   document.body.append(canvas);
   const needsObjectMotion = Boolean(patch?.objectShift);
+  const needsDepthPass = needsObjectMotion || needsMeshBlend || needsLineArt;
   const renderer = backend === 'webgl2'
-    ? await createWebGl2Renderer(canvas, parts, options, frame, needsObjectMotion)
+    ? await createWebGl2Renderer(canvas, parts, options, frame, needsDepthPass)
     : await createGlazeRenderer(canvas, parts, { ...options, backend });
   try {
     if (reflected?.surface) attachWaterReflection(renderer, reflected.surface);
     else if (wetMirrorSurface(parts)) attachWetMirror(renderer, parts);
+    if (patch?.meshBlend && renderer.meshBlend) {
+      renderer.meshBlend.radii = new Map(Object.entries(patch.meshBlend));
+    }
+    if (pixelGrid && renderer.pixelGrid) {
+      renderer.pixelGrid.set(pixelGrid);
+    }
     if (frame.pass !== undefined || needsObjectMotion) installRenderPasses(renderer);
     if (needsObjectMotion) {
       const current = sampleWorldMatrices(parts);

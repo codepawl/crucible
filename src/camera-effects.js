@@ -196,11 +196,14 @@ export function previousViewProjectionOf(renderer, frame) {
  * `frame.previousCamera`, the camera at the start of the shutter interval; derive it from the frame time.
  */
 export function installCameraEffects(renderer) {
+  if (typeof renderer.installWebGpuRenderPasses === 'function') return renderer;
   if (!renderer.postStages.some(stage => stage.name === 'Depth of field')) {
     renderer.postStages.push(createDepthOfFieldStage(), createMotionBlurStage());
   }
   return renderer;
 }
+
+installCameraEffects.backends = Object.freeze(['webgl2', 'webgpu']);
 
 // A lens at this f-stop or wider (smaller number) gets the full blur setting; narrower stops scale it down in proportion.
 const FULL_BLUR_F_STOP = 1.4;

@@ -206,8 +206,17 @@ test('options outside the allowlist are refused with the issue that ports them',
   assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, look: 'warm' }).reason, /hdr: true.*#4350/);
   assert.match(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { look: 'warm' } }).reason, /hdr: true.*#4350/);
   const declared = Object.assign(() => {}, { backends: ['webgl2', 'webgpu'] });
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, false, 'no pass runs on WebGPU yet, even one that declares it');
+  const webgl2Only = Object.assign(() => {}, { backends: ['webgl2'] });
+  const objectPass = { install() {}, backends: ['webgpu'] };
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared] }).supported, true, 'passes declaring webgpu run on WebGPU');
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [objectPass] }).supported, true, 'object passes declaring webgpu run on WebGPU');
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [webgl2Only] }).supported, false, 'WebGL2-only passes stay on WebGL2');
+  assert.match(supportsWebGpuGlazeScene([plainPart], { passes: [webgl2Only] }).reason, /\(#4364\)$/);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [declared, webgl2Only] }).supported, false, 'mixed pass list fails closed');
   assert.equal(supportsWebGpuGlazeScene([plainPart], { passes: [] }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, blend: { radius: 0.2 } }]).supported, true, 'part.blend draws on WebGPU');
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], lines: { width: 1.5 } }).supported, true, 'frame.lines draws on WebGPU');
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], outputFramebuffer: {} }).supported, false, 'raw WebGLFramebuffer outputFramebuffer stays on WebGL2');
   assert.equal(supportsWebGpuGlazeScene([plainPart], { exactFrames: true }).supported, true, 'WebGPU builds its pipelines synchronously, so every frame is exact');
   const unknown = supportsWebGpuGlazeScene([plainPart], { surprise: 1 });
   assert.equal(unknown.supported, false);
