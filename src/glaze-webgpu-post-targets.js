@@ -19,7 +19,7 @@ import { createFallbackLookTexture, createWebGpuLookTexture, resolveWebGpuLook }
 import { isAnyMotionBlurActive, isObjectMotionBlurActive, previousViewProjectionOf, WebGpuMotionBlur } from './glaze-webgpu-motion-blur.js';
 import { compositeWebGpuOverlay } from './glaze-webgpu-overlay.js';
 import { ensureWebGpuPassSupport, validateWebGpuPassFrame, WEBGPU_RENDER_PASS_MODES } from './glaze-webgpu-passes.js';
-import { getOrCreateWebGpuLitPipeline } from './glaze-webgpu-pipelines.js';
+import { getOrCreateWebGpuLitPipeline, getOrCreateWebGpuShadowPipeline } from './glaze-webgpu-pipelines.js';
 import { WebGpuBloomChain, webGpuPostEffectsActive } from './glaze-webgpu-post.js';
 import { PROBE_BINDING } from './glaze-webgpu-probe-wgsl.js';
 import {
@@ -357,6 +357,7 @@ export const postTargetMethods = {
       hair: batch.hair,
       canopy: batch.canopy,
       toonDefault,
+      snippet: batch.snippet?.shaderParts ?? null,
       colorFormat,
       depthFormat: this.depthFormat,
       samples,
@@ -377,6 +378,20 @@ export const postTargetMethods = {
 
   ensureMirrorLitPipeline(batch, colorFormat) {
     return this.ensureLitPipeline(batch, 'opaque', { mirror: true, colorFormat, samples: 1 });
+  },
+
+  resolveShadowPipeline(batch, maskMode, deformedShadows) {
+    if (batch.snippet?.hasMaterialHook) {
+      return this.materialSnippetModule.getOrCreateSnippetShadowPipeline(this.device, this.pipelines, this.layouts, { snippet: batch.snippet, deformed: batch.deformed, canopy: batch.canopy, depthBias: this.depthBias, depthBiasSlopeScale: this.depthBiasSlopeScale, clip: this.clip.enabled });
+    }
+    return getOrCreateWebGpuShadowPipeline(this.device, this.pipelines, this.layouts, { maskMode, deformed: batch.deformed, canopy: batch.canopy, deformedShadows, depthBias: this.depthBias, depthBiasSlopeScale: this.depthBiasSlopeScale, clip: this.clip.enabled });
+  },
+
+  resolveTintShadowPipeline(batch, deformedShadows) {
+    if (batch.snippet?.hasMaterialHook) {
+      return this.materialSnippetModule.getOrCreateSnippetTintShadowPipeline(this.device, this.pipelines, this.layouts, { snippet: batch.snippet, deformed: batch.deformed, clip: this.clip.enabled });
+    }
+    return batch.deformed ? deformedShadows.tintShadowPipeline : this.tintShadowPipeline;
   },
 
   attachWebGpuWaterReflection(surface, options) {

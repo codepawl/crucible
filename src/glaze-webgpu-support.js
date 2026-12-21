@@ -21,6 +21,7 @@ import { splatRefusal } from './glaze-webgpu-splat-support.js';
 import { surfaceCoverRefusal } from './glaze-webgpu-surface-cover.js';
 import { irradianceGridRefusal } from './glaze-webgpu-irradiance-grid.js';
 import { isValidLoop, isValidWindNumber } from './glaze-webgpu-foliage.js';
+import { materialSnippetRefusal } from './glaze-webgpu-snippet-support.js';
 import { supportsWebGpuPasses } from './glaze-webgpu-installed-passes.js';
 import { sharedWebGpuDevice } from './webgpu-device.js';
 
@@ -148,7 +149,7 @@ export const WEBGPU_MATERIAL_RULES = Object.freeze({
   emissionFresnel: DRAWN,
   emissionMask: DRAWN,
   softEdge: DRAWN,
-  snippet: refuse('material snippets require WebGL2 (#4363)'),
+  snippet: DRAWN,
   opacityBias: DRAWN,
   // Auxiliary pass value and texture bound during the `aov` pass (src/glaze-webgpu-passes.js, #4364).
   aov: DRAWN,
@@ -526,6 +527,7 @@ function checkPart(part, reasons, mode, maxAnisotropy, deviceFeatures) {
   pushPortReason(reasons, layersRefusal(part, maxAnisotropy, secondUv, deviceFeatures));
   pushPortReason(reasons, splatRefusal(part, maxAnisotropy, deviceFeatures));
   pushPortReason(reasons, irradianceGridRefusal(part));
+  pushPortReason(reasons, materialSnippetRefusal(part));
   pushPortReason(reasons, crowdRefusal(part));
   reasons.push(...webGpuGlassRefusals(part, Boolean(mode)), ...webGpuTranslucentRefusals(part));
   checkFields(part, WEBGPU_PART_RULES, 'this part', reasons, 'part field');

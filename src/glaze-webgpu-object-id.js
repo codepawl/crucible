@@ -6,7 +6,7 @@ import { uploadCrowdPoses } from './glaze-webgpu-crowd-pose.js';
 import { drawRanked, rankedPositionWgsl, updateWaterRanks, writeReversedViewProjection } from './glaze-webgpu-flush.js';
 import { applyProjection } from './camera.js';
 import { mat4 } from 'gl-matrix';
-import { CLIP_BINDING, CLIP_BINDINGS_WGSL } from './glaze-webgpu-clip-planes.js';
+import { CLIP_BINDING, CLIP_BINDINGS_WGSL, batchBindingsWgsl } from './glaze-webgpu-clip-planes.js';
 import { COLOR_VERTEX_LAYOUT } from './glaze-webgpu-vertex-colors.js';
 import { FRAME_UNIFORMS_WGSL, FRAME_UNIFORM_OFFSETS, INSTANCE_STRUCT_WGSL, vertexDeformConfig } from './glaze-webgpu-shaders.js';
 import { ASSEMBLY_VERTEX_WGSL, EXPLOSION_VERTEX_WGSL } from './glaze-webgpu-tags.js';
@@ -20,9 +20,14 @@ const POSITION_LAYOUT = { arrayStride: 12, attributes: [{ shaderLocation: 0, off
 const UV_LAYOUT = { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] };
 
 /** WGSL for the object ID pass: the alpha-mask shadow shader's vertex path, a cutout test and the ID as colour. */
-export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false, vertexAlpha = false, sway = false, impostor = false } = {}) {
+export function createWebGpuObjectIdShader({ deformed = false, clip = false, swell = '', reversedDepth = false, vertexAlpha = false, sway = false, impostor = false, snippet = null } = {}) {
   const { deformHead, vertexIndexArg, worldExpr } = vertexDeformConfig(deformed);
   const canopyHead = impostor ? IMPOSTOR_VERTEX_FUNCTIONS_WGSL : (sway ? WIND_FUNCTIONS_WGSL : '');
+  const needsWorldPosition = clip || Boolean(snippet);
+  const clipBindings = snippet?.shadowClipFields
+    ? batchBindingsWgsl(snippet.shadowClipFields)
+    : (clip ? CLIP_BINDINGS_WGSL : '');
+  const snippetHeader = snippet ? 'diagnostic(off, derivative_uniformity);\n' : '';
   const worldStep = impostor
     ? `  let card = impostorCard(position, uv, instance.modelMatrix, frame.inverseViewProjection * vec4<f32>(0.0, 0.0, 1.0, 0.0), frame.skyTopAndTime.w, frame.windAndLoop.x * instance.normalColumn2.w);
   let world = vec4<f32>(card.worldPosition, 1.0);
@@ -32,19 +37,19 @@ export function createWebGpuObjectIdShader({ deformed = false, clip = false, swe
   let idUv = uv;`
       : `${ASSEMBLY_VERTEX_WGSL}${EXPLOSION_VERTEX_WGSL}  ${swell ? 'var' : 'let'} world = explodedWorld;${swell}
   let idUv = uv;`);
-  return `${FRAME_UNIFORMS_WGSL}
+  return `${snippetHeader}${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> objectIds: array<vec2<f32>>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-${clip ? CLIP_BINDINGS_WGSL : ''}${deformHead}${canopyHead}
+${clipBindings}${deformHead}${canopyHead}${snippet?.declarations ?? ''}
 struct IdVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
   @location(1) @interpolate(flat) identifier: u32,
-  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,${clip ? '\n  @location(3) worldPosition: vec3<f32>,' : ''}${vertexAlpha ? '\n  @location(4) vertexAlpha: f32,' : ''}
+  @location(2) @interpolate(flat) alphaFlags: vec4<f32>,${needsWorldPosition ? '\n  @location(3) worldPosition: vec3<f32>,' : ''}${vertexAlpha ? '\n  @location(4) vertexAlpha: f32,' : ''}${snippet ? '\n  @location(5) @interpolate(flat) baseColor: vec3<f32>,' : ''}
 };
 
 @vertex
@@ -62,21 +67,32 @@ ${rankedPositionWgsl(reversedDepth)}
   output.clipPosition = clipPosition;
   output.textureUv = idUv;
   output.identifier = u32(objectIds[instanceIndex].x);
-  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${clip ? '\n  output.worldPosition = world.xyz;' : ''}${vertexAlpha ? '\n  output.vertexAlpha = vertexColor.a;' : ''}
+  output.alphaFlags = vec4<f32>(instance.alphaAndMaterial.y, instance.alphaAndMaterial.z, instance.emissiveAndBaseMap.w, objectIds[instanceIndex].y);${needsWorldPosition ? '\n  output.worldPosition = world.xyz;' : ''}${vertexAlpha ? '\n  output.vertexAlpha = vertexColor.a;' : ''}${snippet ? '\n  output.baseColor = instance.colorAndMetallic.rgb;' : ''}
   return output;
 }
 
 @fragment
-fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  discardClipped(input.worldPosition);' : ''}
+fn fragmentMain(input: IdVertexOutput) -> @location(0) vec4<f32> {${clip ? '\n  discardClipped(input.worldPosition);' : ''}${snippet?.initFragCoord ? `\n${snippet.initFragCoord}` : ''}
   let alphaMode = input.alphaFlags.y;
-  let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
+  let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);${snippet ? `
+  let hasBaseMap = input.alphaFlags.z > 0.5;
+  var hookColor = input.baseColor * select(vec3<f32>(1.0), sampledBase.rgb, hasBaseMap);
+  var hookAlpha = select(1.0, sampledBase.a, hasBaseMap);
+${snippet.shadowHookCall}  if (alphaMode > 0.5 && alphaMode < 2.5) {
+    let textureAlpha = hookAlpha * input.alphaFlags.w${vertexAlpha ? ' * input.vertexAlpha' : ''};
+    let cutoff = select(${OBJECT_ID_BLEND_CUTOFF.toFixed(1)}, input.alphaFlags.x, alphaMode < 1.5);
+    if (textureAlpha < cutoff) {
+      discard;
+    }
+  }` : `
+  let sampledAlpha = sampledBase.a;
   if (alphaMode > 0.5 && alphaMode < 2.5) {
     let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.z > 0.5) * input.alphaFlags.w${vertexAlpha ? ' * input.vertexAlpha' : ''};
     let cutoff = select(${OBJECT_ID_BLEND_CUTOFF.toFixed(1)}, input.alphaFlags.x, alphaMode < 1.5);
     if (textureAlpha < cutoff) {
       discard;
     }
-  }
+  }`}
   let identifier = input.identifier;
   return vec4<f32>(f32(identifier & 255u), f32((identifier >> 8u) & 255u), f32((identifier >> 16u) & 255u), 255.0) / 255.0;
 }`;
@@ -89,7 +105,8 @@ function objectIdPipeline(renderer, batch) {
   const sway = batch.canopy === 1 || batch.canopy === 2;
   const impostor = batch.canopy >= 3;
   const reversed = Boolean(renderer.reversedDepth);
-  const key = `${surface}:${deformed ? 1 : 0}:${vertexAlpha ? 1 : 0}:${sway ? 1 : 0}:${impostor ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}`;
+  const snippet = batch.snippet?.hasMaterialHook ? batch.snippet.shaderParts : null;
+  const key = `${surface}:${deformed ? 1 : 0}:${vertexAlpha ? 1 : 0}:${sway ? 1 : 0}:${impostor ? 1 : 0}:${frontFace}:${cullMode}:${reversed ? 1 : 0}:${snippet?.key ?? ''}`;
   const cache = renderer.objectIdPipelines ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const device = renderer.device;
@@ -97,7 +114,7 @@ function objectIdPipeline(renderer, batch) {
   const bindGroupLayouts = [layouts.skyFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
   if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
   const swell = surface ? renderer.waterModule.waterShaderParts({ surface }).vertexDisplace : '';
-  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed, vertexAlpha, sway, impostor }) });
+  const module = device.createShaderModule({ label: `glaze-webgpu-object-id-${deformed ? 'deformed' : 'static'}`, code: createWebGpuObjectIdShader({ deformed, clip: renderer.clip.enabled, swell, reversedDepth: reversed, vertexAlpha, sway, impostor, snippet }) });
   const buffers = vertexAlpha ? [POSITION_LAYOUT, UV_LAYOUT, COLOR_VERTEX_LAYOUT] : [POSITION_LAYOUT, UV_LAYOUT];
   const pipeline = device.createRenderPipeline({
     label: 'glaze-webgpu-object-id-pipeline',
@@ -162,6 +179,7 @@ export async function readWebGpuObjectIds(renderer, frame) {
   const device = renderer.device;
   const width = Math.max(1, renderer.canvas.width || 300);
   const height = Math.max(1, renderer.canvas.height || 150);
+  renderer.materialSnippetModule?.syncSnippetFrame(renderer, frame, width, height);
   const view = mat4.lookAt(mat4.create(), frame.eye, frame.target ?? [0, 1.2, 0], frame.up ?? [0, 1, 0]);
   const projection = mat4.create();
   applyProjection(projection, renderer.withFittedNear({ projection: 'perspective', ...frame }), width / height, { world: renderer.world });
