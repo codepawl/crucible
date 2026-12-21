@@ -1,2 +1,0 @@
-- entry:glaze-webgpu: 3478 gzip bytes add 3D look LUTs, linear output, and 2D frame overlay compositing on WebGPU.
-- entry:glaze-webgpu+lazy: 6478 gzip bytes include lazy float output and depth readback alongside the post pass additions.

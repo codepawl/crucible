@@ -1,5 +1,5 @@
 {
- "release": "0.31.0",
+ "release": "0.32.0",
  "game": [],
  "tools": [
   "mesh_convert file",
@@ -370,6 +370,7 @@
   "scene_look labels",
   "scene_look motionTime",
   "scene_look overlays",
+  "scene_look response_format",
   "scene_look sessionId",
   "scene_look view",
   "scene_look width",
@@ -472,6 +473,7 @@
   "scene_review shots[].nbv",
   "scene_review shots[].nbv.focus",
   "scene_review shots[].rendererTime",
+  "scene_review watch",
   "scene_review wedge",
   "scene_review wedge.parameter",
   "scene_review wedge.target",

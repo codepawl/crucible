@@ -1,1 +1,0 @@
-- WebGPU supports `benchmark: true` and `reversedDepth` (enabled by default for `'auto'` and `true`) with matching shader and depth-pass behavior (#4571)

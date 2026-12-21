@@ -14,34 +14,34 @@
  },
  "bundles": {
   "entry:core": {
-   "min": 410693,
-   "gzip": 128972,
-   "brotli": 109726
+   "min": 410922,
+   "gzip": 129332,
+   "brotli": 110225
   },
   "entry:core+lazy": {
-   "min": 420046,
-   "gzip": 132692,
-   "brotli": 113058
+   "min": 420275,
+   "gzip": 133053,
+   "brotli": 113548
   },
   "entry:model": {
    "min": 2333,
-   "gzip": 1035,
+   "gzip": 1034,
    "brotli": 892
   },
   "entry:model+lazy": {
-   "min": 347393,
-   "gzip": 113864,
-   "brotli": 100373
+   "min": 349741,
+   "gzip": 114629,
+   "brotli": 100973
   },
   "entry:nature": {
-   "min": 111725,
-   "gzip": 40149,
-   "brotli": 34731
+   "min": 111896,
+   "gzip": 40224,
+   "brotli": 34833
   },
   "entry:motion": {
-   "min": 44883,
-   "gzip": 15791,
-   "brotli": 13384
+   "min": 45054,
+   "gzip": 15861,
+   "brotli": 13460
   },
   "entry:canvas2d": {
    "min": 27190,
@@ -49,14 +49,14 @@
    "brotli": 7331
   },
   "entry:gltf": {
-   "min": 240504,
-   "gzip": 77904,
-   "brotli": 67669
+   "min": 240663,
+   "gzip": 77944,
+   "brotli": 67655
   },
   "entry:gltf+lazy": {
-   "min": 345166,
-   "gzip": 113392,
-   "brotli": 99528
+   "min": 347514,
+   "gzip": 114158,
+   "brotli": 100182
   },
   "entry:modeling": {
    "min": 58337,
@@ -89,9 +89,9 @@
    "brotli": 265387
   },
   "entry:mesh+lazy": {
-   "min": 1698068,
-   "gzip": 613532,
-   "brotli": 540546
+   "min": 1700532,
+   "gzip": 614339,
+   "brotli": 541297
   },
   "entry:shrinkwrap": {
    "min": 58281,
@@ -180,13 +180,13 @@
   },
   "entry:crucible-scene": {
    "min": 14558,
-   "gzip": 5772,
+   "gzip": 5775,
    "brotli": 5112
   },
   "entry:crucible-scene+lazy": {
-   "min": 1011993,
-   "gzip": 330974,
-   "brotli": 293385
+   "min": 1770247,
+   "gzip": 568024,
+   "brotli": 502951
   },
   "entry:ground-bounce": {
    "min": 74657,
@@ -195,8 +195,8 @@
   },
   "entry:floor-sky-visibility": {
    "min": 111537,
-   "gzip": 39806,
-   "brotli": 35140
+   "gzip": 39810,
+   "brotli": 35161
   },
   "entry:texture-set": {
    "min": 2035,
@@ -204,24 +204,24 @@
    "brotli": 852
   },
   "entry:agent-scene": {
-   "min": 421021,
-   "gzip": 155131,
-   "brotli": 137832
+   "min": 424220,
+   "gzip": 156097,
+   "brotli": 138688
   },
   "entry:agent-scene+lazy": {
-   "min": 3179221,
-   "gzip": 1151725,
-   "brotli": 1017571
+   "min": 3284513,
+   "gzip": 1188839,
+   "brotli": 1049984
   },
   "entry:agent-asset": {
-   "min": 605460,
-   "gzip": 218047,
-   "brotli": 192528
+   "min": 608113,
+   "gzip": 218725,
+   "brotli": 193107
   },
   "entry:agent-asset+lazy": {
-   "min": 3214709,
-   "gzip": 1164186,
-   "brotli": 1027309
+   "min": 3319896,
+   "gzip": 1201142,
+   "brotli": 1059596
   },
   "entry:hdri": {
    "min": 49517,
@@ -229,44 +229,44 @@
    "brotli": 13916
   },
   "entry:camera-effects": {
-   "min": 52346,
-   "gzip": 16865,
-   "brotli": 14305
+   "min": 52441,
+   "gzip": 16904,
+   "brotli": 14322
   },
   "entry:water-reflection": {
-   "min": 79453,
-   "gzip": 26417,
-   "brotli": 23447
+   "min": 79621,
+   "gzip": 26448,
+   "brotli": 23470
   },
   "entry:render-passes": {
-   "min": 58206,
-   "gzip": 18977,
-   "brotli": 16285
+   "min": 58394,
+   "gzip": 19041,
+   "brotli": 16317
   },
   "entry:wireframe-pass": {
-   "min": 914212,
-   "gzip": 331144,
-   "brotli": 285400
+   "min": 924559,
+   "gzip": 334162,
+   "brotli": 288083
   },
   "entry:wireframe-pass+lazy": {
-   "min": 3016398,
-   "gzip": 1094413,
-   "brotli": 965919
+   "min": 3130564,
+   "gzip": 1134623,
+   "brotli": 1001249
   },
   "entry:user-pass": {
-   "min": 66189,
-   "gzip": 21987,
-   "brotli": 19726
+   "min": 66319,
+   "gzip": 22037,
+   "brotli": 19780
   },
   "entry:line-art": {
-   "min": 63125,
-   "gzip": 19217,
-   "brotli": 17125
+   "min": 63249,
+   "gzip": 19258,
+   "brotli": 17185
   },
   "entry:mesh-blend": {
-   "min": 34236,
-   "gzip": 10824,
-   "brotli": 9744
+   "min": 34383,
+   "gzip": 10868,
+   "brotli": 9810
   },
   "entry:kinetic-text": {
    "min": 68661,
@@ -279,9 +279,9 @@
    "brotli": 11109
   },
   "entry:coplanar-overlap": {
-   "min": 38903,
-   "gzip": 15541,
-   "brotli": 13945
+   "min": 179278,
+   "gzip": 62069,
+   "brotli": 52845
   },
   "entry:scene-audit": {
    "min": 11932,
@@ -290,28 +290,28 @@
   },
   "entry:dev-scene-hints": {
    "min": 4291,
-   "gzip": 2023,
-   "brotli": 1787
+   "gzip": 2025,
+   "brotli": 1789
   },
   "entry:glaze-webgpu": {
-   "min": 477243,
-   "gzip": 150240,
-   "brotli": 131428
+   "min": 791501,
+   "gzip": 251601,
+   "brotli": 219843
   },
   "entry:glaze-webgpu+lazy": {
-   "min": 753041,
-   "gzip": 236688,
-   "brotli": 207125
+   "min": 1560452,
+   "gzip": 489614,
+   "brotli": 430289
   },
   "entry:device-policy": {
-   "min": 8911,
-   "gzip": 3389,
-   "brotli": 3044
+   "min": 8990,
+   "gzip": 3413,
+   "brotli": 3067
   },
   "entry:meshlets": {
    "min": 37429,
    "gzip": 13801,
-   "brotli": 11601
+   "brotli": 11659
   },
   "entry:reversed-depth": {
    "min": 45639,
@@ -334,14 +334,14 @@
    "brotli": 3098
   },
   "entry:liquid-shader": {
-   "min": 64954,
-   "gzip": 20206,
-   "brotli": 17976
+   "min": 67144,
+   "gzip": 20937,
+   "brotli": 18628
   },
   "entry:world-material-shader": {
-   "min": 46088,
-   "gzip": 14167,
-   "brotli": 12598
+   "min": 46093,
+   "gzip": 14170,
+   "brotli": 12572
   },
   "entry:splat-shader": {
    "min": 46178,
@@ -380,13 +380,13 @@
   },
   "entry:fog-shader": {
    "min": 135603,
-   "gzip": 41566,
-   "brotli": 36265
+   "gzip": 41565,
+   "brotli": 36288
   },
   "entry:fog-shader+lazy": {
-   "min": 169211,
-   "gzip": 53462,
-   "brotli": 46220
+   "min": 169399,
+   "gzip": 53530,
+   "brotli": 46307
   },
   "entry:linear-output-shader": {
    "min": 795,
@@ -399,9 +399,9 @@
    "brotli": 1414
   },
   "entry:cascaded-shadows": {
-   "min": 66196,
-   "gzip": 20152,
-   "brotli": 17190
+   "min": 66207,
+   "gzip": 20157,
+   "brotli": 17209
   },
   "entry:light-shapes": {
    "min": 11093,
@@ -414,24 +414,24 @@
    "brotli": 612
   },
   "entry:replace-textured-parts": {
-   "min": 87379,
-   "gzip": 25686,
-   "brotli": 22460
+   "min": 87538,
+   "gzip": 25705,
+   "brotli": 22461
   },
   "entry:replace-textured-parts+lazy": {
-   "min": 96732,
-   "gzip": 29409,
-   "brotli": 25792
+   "min": 96891,
+   "gzip": 29428,
+   "brotli": 25793
   },
   "entry:texture-update": {
-   "min": 89111,
-   "gzip": 26334,
-   "brotli": 23010
+   "min": 89270,
+   "gzip": 26351,
+   "brotli": 22976
   },
   "entry:texture-update+lazy": {
-   "min": 98464,
-   "gzip": 30055,
-   "brotli": 26337
+   "min": 98623,
+   "gzip": 30071,
+   "brotli": 26303
   },
   "entry:audio": {
    "min": 15203,
@@ -439,9 +439,9 @@
    "brotli": 5197
   },
   "entry:update-part-vertices": {
-   "min": 3479,
-   "gzip": 1504,
-   "brotli": 1353
+   "min": 3586,
+   "gzip": 1527,
+   "brotli": 1378
   },
   "entry:reflection-probes": {
    "min": 94551,
@@ -449,9 +449,9 @@
    "brotli": 28971
   },
   "entry:rain": {
-   "min": 15880,
-   "gzip": 5590,
-   "brotli": 4992
+   "min": 16058,
+   "gzip": 5629,
+   "brotli": 5052
   },
   "entry:morph": {
    "min": 28671,
@@ -464,14 +464,14 @@
    "brotli": 7345
   },
   "entry:showcase": {
-   "min": 620068,
-   "gzip": 205674,
-   "brotli": 180019
+   "min": 604391,
+   "gzip": 201556,
+   "brotli": 176974
   },
   "entry:showcase+lazy": {
-   "min": 1117846,
-   "gzip": 384813,
-   "brotli": 340695
+   "min": 2142182,
+   "gzip": 706267,
+   "brotli": 626789
   },
   "entry:cru-v2-video": {
    "min": 25585,
@@ -494,34 +494,34 @@
    "brotli": 2736
   },
   "scene:lit-box": {
-   "min": 291098,
-   "gzip": 89317,
-   "brotli": 75224
+   "min": 291295,
+   "gzip": 89654,
+   "brotli": 75413
   },
   "scene:lit-box+lazy": {
-   "min": 300451,
-   "gzip": 93037,
-   "brotli": 78545
+   "min": 300648,
+   "gzip": 93376,
+   "brotli": 78746
   },
   "scene:gltf-box": {
-   "min": 396674,
-   "gzip": 126264,
-   "brotli": 108892
+   "min": 396751,
+   "gzip": 126574,
+   "brotli": 109020
   },
   "scene:gltf-box+lazy": {
-   "min": 501336,
-   "gzip": 161755,
-   "brotli": 140745
+   "min": 503602,
+   "gzip": 162790,
+   "brotli": 141545
   },
   "scene:agent-scene": {
-   "min": 619034,
-   "gzip": 217909,
-   "brotli": 192541
+   "min": 622944,
+   "gzip": 219599,
+   "brotli": 194064
   },
   "scene:agent-scene+lazy": {
-   "min": 3361844,
-   "gzip": 1209479,
-   "brotli": 1067831
+   "min": 3467325,
+   "gzip": 1247069,
+   "brotli": 1100839
   }
  }
 }

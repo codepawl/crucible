@@ -1,1 +1,0 @@
-- Choose realtime or accurate depth on WebGL2 for intersecting translucent surfaces, GPU crowd poses and stacks of more than 16 faces (#4378)

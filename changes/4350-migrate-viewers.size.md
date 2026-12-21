@@ -1,1 +1,0 @@
-- entry:showcase+lazy: lazy-imports the device-policy loader and WebGPU renderer chunk only when WebGPU is selected (#4350); initial `entry:showcase` shrinks significantly

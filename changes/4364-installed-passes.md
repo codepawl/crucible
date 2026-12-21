@@ -1,1 +1,0 @@
-- Add WebGPU `options.passes` and `postStages` support, and port mesh blend, pixel grid and line art to WebGPU (#4364)

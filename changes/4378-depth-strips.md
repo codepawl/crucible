@@ -1,1 +1,0 @@
-- Deep flat stacks keep their order, films share memory across strips and glass shows off-screen textures, directional shadows and metallic reflections in both depth modes (#4378)

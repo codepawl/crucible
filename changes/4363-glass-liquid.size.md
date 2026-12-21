@@ -1,1 +1,0 @@
-- entry:glaze-webgpu+lazy: Adds lazy glass, back-face exit, liquid and foam shaders (+8.9 KiB gzip), loaded only for glass or liquid scenes.

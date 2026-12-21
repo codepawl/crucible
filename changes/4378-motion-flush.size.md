@@ -1,2 +1,0 @@
-- scene:agent-scene+lazy: Rank animated contacts on the sampled skin or morph, reuse static face order and search only nearby blocks of dense meshes (#4378)
-- entry:coplanar-overlap: Measure live waves and wind at draw time, keeping original triangle indices and checking nearby blocks of dense surfaces (#4378)

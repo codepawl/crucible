@@ -1,1 +1,0 @@
-- entry:glaze-webgpu: adds foliage, grass, impostor, wind sway, leaf transmission and loop shaders (+5968 B gzip)

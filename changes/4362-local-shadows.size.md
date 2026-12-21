@@ -1,1 +1,0 @@
-- entry:glaze-webgpu: adds the shared 24-tile depth32float local shadow atlas, per-tile caster passes, point/spot 2x2 PCF and soft PCSS area shadow WGSL filters (+3.7 KiB gzip)
