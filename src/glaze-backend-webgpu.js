@@ -1130,6 +1130,7 @@ export class WebGPUGlazeRenderer {
       ...frame.environment,
     };
     environment.fogDensity ??= this.fittedFogDensity ?? 0.006;
+    const rainFrame = this.prepareRainFrame(frame, environment);
     if (frame.reflectionTarget) return this.recordWaterMirrorFrame(frame, environment);
     if (!isPassFrame) this.syncLook(environment.look ?? this.defaultLook);
     updateLightingState(this.lighting, environment, { world: this.world });
@@ -1356,6 +1357,7 @@ export class WebGPUGlazeRenderer {
       }
     }
     if (this.blendBatches.length) recordTranslucentDraws(this, opaquePass, blendState, blendRunTotal, glassPass?.skippedAdditive);
+    if (rainFrame) this.recordWebGpuRain(opaquePass, frame, rainFrame, blendState);
     drawCalls += blendState.drawCalls;
     trianglesDrawn += blendState.trianglesDrawn;
     opaquePass.end();

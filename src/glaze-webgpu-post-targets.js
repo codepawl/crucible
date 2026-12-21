@@ -28,6 +28,8 @@ import {
   puddleShaderParts,
 } from './glaze-webgpu-puddles.js';
 import { gpuBufferUsageFlags } from './glaze-webgpu-resources.js';
+import { WebGpuRain, prepareWebGpuRainFrame } from './glaze-webgpu-rain.js';
+import { resolveRain, sampleRainIntensity } from './rain-config.js';
 import { partTakesObjectId } from './object-id-order.js';
 
 let floatOutputModulePromise = null;
@@ -65,6 +67,7 @@ export const postTargetMethods = {
     this.waterMirror = null;
     this.puddles = null;
     this.waterScene = null;
+    this.rain = null;
     this.activePuddles = false;
     this.activePuddleMask = false;
     this.waterMirrorFrameBindGroup = null;
@@ -133,6 +136,8 @@ export const postTargetMethods = {
     this.puddles = null;
     this.waterScene?.dispose?.();
     this.waterScene = null;
+    this.rain?.dispose?.();
+    this.rain = null;
     this.fallbackMirrorUniforms?.destroy?.();
     this.fallbackPuddleUniforms?.destroy?.();
     this.fallbackMirrorUniforms = null;
@@ -343,6 +348,20 @@ export const postTargetMethods = {
   installWebGpuRenderPasses() {
     ensureWebGpuPassSupport(this);
     return this;
+  },
+
+  installWebGpuRain(support = { resolve: resolveRain, sampleIntensity: sampleRainIntensity }) {
+    if (!this.rainSupport) this.rainSupport = support;
+    return this;
+  },
+
+  prepareRainFrame(frame, environment) {
+    return prepareWebGpuRainFrame(frame, environment);
+  },
+
+  recordWebGpuRain(pass, frame, rainFrame, blendState) {
+    this.rain ??= new WebGpuRain(this);
+    this.rain.record(pass, frame, rainFrame, blendState);
   },
 
   drawsInOpaqueLoop(batch) {

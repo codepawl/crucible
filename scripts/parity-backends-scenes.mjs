@@ -1433,6 +1433,94 @@ const PATCHED_SCENES = Object.freeze([
       },
     }),
   },
+  // Camera-local rain streaks, splashes, paired wetness and frame loops (#4363).
+  {
+    name: 'rain-streaks-splashes',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = {
+        ...recipe.environment,
+        world: true,
+        rain: {
+          intensity: 0.85,
+          density: 2800,
+          volume: [16, 12, 18],
+          speed: 14,
+          streakLength: 0.55,
+          streakWidth: 0.018,
+          wind: [1.8, -0.6],
+          opacity: 0.55,
+          splashes: true,
+          splashCount: 600,
+          groundHeight: 0,
+          wetness: 0.75,
+          seed: 7,
+        },
+      };
+      return recipe;
+    },
+    patch: () => ({ frame: { time: 1.35 } }),
+  },
+  {
+    name: 'rain-puddles-loop',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = {
+        ...recipe.environment,
+        world: true,
+        puddles: { coverage: 0.8, from: 'height' },
+        rain: {
+          density: 2600,
+          volume: [18, 12, 20],
+          intensityCurve: [
+            { time: 0, value: 0.4 },
+            { time: 1.5, value: 0.95 },
+            { time: 3, value: 0.4 },
+          ],
+          opacity: 0.5,
+          splashes: true,
+          splashCount: 550,
+          groundHeight: 0.16,
+          wetness: 0.9,
+          seed: 19,
+        },
+      };
+      const plinthNode = recipe.nodes.find(node => node.id === 'plinth');
+      if (plinthNode) {
+        plinthNode.translation = [0, 0.12, 0];
+        plinthNode.scale = [6, 0.08, 6];
+      }
+      recipe.camera = { ...recipe.camera, eye: [1.8, 1.05, 2.5], target: [0, 0.25, 0] };
+      return recipe;
+    },
+    patch: () => ({
+      frame: { time: 1.25, loop: { seconds: 2, effects: ['rain'] } },
+    }),
+  },
+  {
+    name: 'rain-sdr-single-sample',
+    recipe: () => {
+      const recipe = wetScene({ wetness: 0.35 });
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { hdr: false, samples: 1, shading: 'light', reversedDepth: false },
+      frame: {
+        time: 0.8,
+        rain: {
+          intensity: 0.75,
+          density: 2200,
+          volume: [14, 10, 16],
+          streakLength: 0.5,
+          streakWidth: 0.018,
+          opacity: 0.52,
+          splashes: false,
+          wetness: 0.95,
+          seed: 5,
+        },
+      },
+    }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space
