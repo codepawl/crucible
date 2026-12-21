@@ -101,14 +101,15 @@ const passModules = {
   lineArt: { installWebGpuLineArt },
 };
 
-test('built-in installers declare accurate backends metadata and raw GLSL user passes fail closed', () => {
-  for (const installer of [installRenderPasses, installObjectMotionBlur, installCameraEffects, installMeshBlend, installPixelGrid, installLineArt]) {
+test('built-in installers declare accurate backends metadata and undeclared passes fail closed', () => {
+  for (const installer of [installRenderPasses, installObjectMotionBlur, installCameraEffects, installMeshBlend, installPixelGrid, installLineArt, installUserPasses]) {
     assert.equal(supportsWebGpuPass(installer), true, installer.name);
     assert.equal(supportsWebGpuGlazeScene([samplePart], { passes: [installer] }).supported, true, installer.name);
   }
-  assert.equal(supportsWebGpuPass(installUserPasses), false, 'raw GLSL user passes stay WebGL2-only');
-  assert.equal(supportsWebGpuGlazeScene([samplePart], { passes: [installUserPasses] }).supported, false);
-  assert.match(supportsWebGpuGlazeScene([samplePart], { passes: [installUserPasses] }).reason, /\(#4364\)$/);
+  const webGl2OnlyPass = Object.assign(() => {}, { backends: ['webgl2'] });
+  assert.equal(supportsWebGpuPass(webGl2OnlyPass), false);
+  assert.equal(supportsWebGpuGlazeScene([samplePart], { passes: [webGl2OnlyPass] }).supported, false);
+  assert.match(supportsWebGpuGlazeScene([samplePart], { passes: [webGl2OnlyPass] }).reason, /\(#4364\)$/);
   assert.equal(supportsWebGpuPasses(null), true);
   assert.equal(supportsWebGpuPasses([]), true);
   assert.equal(supportsWebGpuPasses('bad'), false);

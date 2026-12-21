@@ -1668,6 +1668,188 @@ const PATCHED_SCENES = Object.freeze([
       pixelGrid: { width: 240, height: 135, pad: 2 },
     }),
   },
+  // User post-process passes (`installUserPasses`, `postPasses`) on WebGPU (#4364).
+  {
+    name: 'user-pass-grade-tint',
+    recipe: plainPbrScene,
+    patch: () => ({
+      frame: { time: 0.5, passTime: 1.25 },
+      postPassesAntialias: 'fxaa',
+      postPasses: [{
+        name: 'grade-tint',
+        uniforms: {
+          tint: [1.08, 0.96, 0.88],
+          strength: 0.65,
+          mode: { type: 'int', value: 1 },
+        },
+        fragment: `vec4 userPass(vec2 uv) {
+          vec4 base = texture(sceneColor, uv);
+          float pulse = 0.5 + 0.5 * sin(time * 2.0 + uv.x * 3.14159);
+          float eyeFactor = clamp(length(cameraEye) * 0.08, 0.0, 0.25);
+          vec3 graded = base.rgb * tint;
+          if (mode == 1) {
+            graded = mix(base.rgb, graded, strength * (0.8 + 0.2 * pulse));
+          }
+          float scan = 0.96 + 0.04 * sin(gl_FragCoord.y * 0.5);
+          return vec4(clamp(graded * scan + vec3(eyeFactor * 0.05), 0.0, 1.0), 1.0);
+        }`,
+      }],
+    }),
+  },
+  {
+    name: 'user-pass-depth-normal',
+    recipe: plainPbrScene,
+    patch: () => ({
+      postPassesAntialias: 'off',
+      postPasses: [{
+        name: 'depth-normal',
+        needs: ['normal'],
+        fragment: `vec4 userPass(vec2 uv) {
+          vec3 base = texture(sceneColor, uv).rgb;
+          float d = depthAt(uv);
+          if (d >= 0.9999) return vec4(base, 1.0);
+          vec3 wn = worldNormalAt(uv);
+          vec3 exact = normalAt(uv);
+          vec3 wp = worldPointAt(uv);
+          float rim = clamp(1.0 - max(dot(exact, normalize(cameraEye - wp)), 0.0), 0.0, 1.0);
+          float agree = clamp(dot(wn, exact) * 0.5 + 0.5, 0.0, 1.0);
+          vec3 shaded = mix(base, exact * 0.5 + 0.5, 0.45) * (0.75 + 0.25 * agree);
+          return vec4(clamp(shaded + vec3(0.25, 0.18, 0.1) * rim * rim, 0.0, 1.0), 1.0);
+        }`,
+      }],
+    }),
+  },
+  {
+    name: 'user-pass-object-slots',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+      if (ceramic) Object.assign(ceramic, { emission: 1.5, emissiveColor: [0.2, 0.85, 0.55] });
+      return recipe;
+    },
+    patch: () => ({
+      postPassesAntialias: 'off',
+      postPasses: [{
+        name: 'object-slots',
+        objects: ['plinth', 'drum'],
+        needs: ['objectId', 'albedo', 'emission'],
+        fragment: `vec4 userPass(vec2 uv) {
+          vec3 base = texture(sceneColor, uv).rgb;
+          int slot = objectSlotAt(uv);
+          int rawId = objectIdAt(uv);
+          vec3 alb = albedoAt(uv);
+          vec3 em = emissionAt(uv);
+          if (slot == 0) return vec4(mix(base, vec3(0.95, 0.45, 0.18), 0.55), 1.0);
+          if (slot == 1) return vec4(mix(base, vec3(0.18, 0.72, 0.92), 0.65), 1.0);
+          if (em.g > 0.15) return vec4(clamp(base + em * 0.4, 0.0, 1.0), 1.0);
+          float idTint = rawId > 0 ? float(rawId % 5) * 0.04 : 0.0;
+          return vec4(mix(base, alb, 0.25) + vec3(idTint), 1.0);
+        }`,
+      }],
+    }),
+  },
+  {
+    name: 'user-pass-luts',
+    recipe: plainPbrScene,
+    patch: () => ({
+      postPassesAntialias: 'off',
+      postPasses: [{
+        name: 'lut-dither',
+        uniforms: { spread: 0.12 },
+        luts: {
+          palette: {
+            colors: [
+              ['#141824', '#384b6e', '#7c93b4', '#e8eef5'],
+              ['#241614', '#7a3b2e', '#d1824b', '#f6e4c4'],
+            ],
+          },
+          ramp: { colors: ['#182030', '#4f7c8a', '#e8c27a', '#fff6e0'] },
+        },
+        fragment: `const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+        vec4 userPass(vec2 uv) {
+          vec3 color = texture(sceneColor, uv).rgb;
+          ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
+          float threshold = (bayer[cell.y * 4 + cell.x] + 0.5) / 16.0 - 0.5;
+          float luma = clamp(dot(color, vec3(0.299, 0.587, 0.114)) + threshold * spread, 0.0, 0.999);
+          int col = int(floor(luma * 4.0));
+          int row = uv.x > 0.5 ? 1 : 0;
+          vec3 palColor = texelFetch(palette, ivec2(col, row), 0).rgb;
+          vec3 rampColor = texture(ramp, vec2(luma, 0.5)).rgb;
+          return vec4(mix(palColor, rampColor, 0.35), 1.0);
+        }`,
+      }],
+    }),
+  },
+  {
+    name: 'user-pass-scale-offset-chain',
+    recipe: plainPbrScene,
+    patch: () => ({
+      postPassesAntialias: 'fxaa',
+      postPasses: [
+        {
+          name: 'pixel-step',
+          scale: 0.25,
+          offset: [0.5, -0.25],
+          uniforms: { levels: 6 },
+          fragment: `vec4 userPass(vec2 uv) {
+            vec3 color = texture(sceneColor, uv).rgb;
+            vec3 q = floor(color * (levels - 1.0) + 0.5) / (levels - 1.0);
+            return vec4(q, 1.0);
+          }`,
+        },
+        {
+          name: 'finish-grade',
+          scale: 1,
+          uniforms: { vignette: 0.35 },
+          fragment: `vec4 userPass(vec2 uv) {
+            vec3 color = texture(sceneColor, uv).rgb;
+            vec2 centered = uv * 2.0 - 1.0;
+            float vig = 1.0 - vignette * dot(centered, centered) * 0.5;
+            return vec4(clamp(color * vig, 0.0, 1.0), 1.0);
+          }`,
+        },
+      ],
+    }),
+  },
+  {
+    name: 'user-pass-band-limited-line',
+    recipe: plainPbrScene,
+    patch: () => ({
+      postPassesAntialias: 'fxaa',
+      postPasses: [{
+        name: 'contour-lines',
+        uniforms: { pitch: 0.14, linePixels: 1.5 },
+        fragment: `vec4 userPass(vec2 uv) {
+          vec3 base = texture(sceneColor, uv).rgb;
+          vec2 pfp = pixelFootprintAt(uv);
+          float fp = worldFootprintAt(uv, vec3(0.0, 1.0, 0.0));
+          if (fp <= 0.0) return vec4(base, 1.0);
+          float cov = bandLimitedLine(worldPointAt(uv).y, pitch, linePixels * fp, fp);
+          float tint = clamp(pfp.x * 2.0, 0.0, 0.2);
+          return vec4(mix(base + vec3(0.0, tint * 0.2, 0.0), vec3(0.08, 0.09, 0.12), cov * 0.85), 1.0);
+        }`,
+      }],
+    }),
+  },
+  {
+    name: 'user-pass-pixel-grid',
+    recipe: plainPbrScene,
+    patch: () => ({
+      pixelGrid: { width: 240, height: 135, pad: 2 },
+      postPassesAntialias: 'off',
+      postPasses: [{
+        name: 'grid-blocks',
+        scale: 0.5,
+        offset: [0.5, 0],
+        uniforms: { levels: 5 },
+        fragment: `vec4 userPass(vec2 uv) {
+          vec3 color = texture(sceneColor, uv).rgb;
+          vec3 q = floor(color * (levels - 1.0) + 0.5) / (levels - 1.0);
+          return vec4(q, 1.0);
+        }`,
+      }],
+    }),
+  },
   // Irradiance grids and crowd deformation (#4363).
   {
     name: 'irradiance-grid-room',

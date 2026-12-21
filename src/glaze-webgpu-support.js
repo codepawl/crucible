@@ -310,6 +310,7 @@ export const WEBGPU_FRAME_RULES = Object.freeze({
   orthoScale: DRAWN,
   exposure: DRAWN,
   time: DRAWN,
+  passTime: DRAWN,
   // The camera at the start of the shutter interval, which the motion blur and velocity passes compare with.
   previousCamera: DRAWN,
   previousViewProjection: DRAWN,

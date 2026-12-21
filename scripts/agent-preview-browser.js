@@ -77,7 +77,7 @@ import { drawnBoundsOf } from '../src/posed-bounds.js';
 import { OVERLAY_FONT_FAMILY, OVERLAY_FONT_WEIGHTS } from '../src/overlay-fonts.js';
 import { paintFrameOverlay, frameOverlayImageIds } from '../src/frame-overlay.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
-import { createWebGpuPreviewRenderer, prepareWebGpuPreview, webGpuFrameRefusal, webGpuMaterialMapKey, webGpuPreviewPrepared, webGpuRendererLost, webGpuSceneRefusal } from './agent-preview-webgpu.js';
+import { createWebGpuPreviewRenderer, prepareWebGpuPreview, webGpuFrameRefusal, webGpuMaterialMapKey, webGpuPreviewPrepared, webGpuRendererLost, webGpuSceneRefusal, webGpuUserPassRefusal } from './agent-preview-webgpu.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
 // a call on another scene hands the canvas over (the scene data stays, the renderer is rebuilt).
@@ -641,8 +641,7 @@ function prepareDraw(record, time = 0, camera = record.scene.camera, frameOption
   const drawnEffects = renderOptions.effects ?? effects;
   const stagedEffects = stage?.exposure === undefined ? drawnEffects : { ...drawnEffects, exposure: stage.exposure };
   const frame = { ...camera, environment: agentLitEnvironment(renderParts, environment, Boolean(record.renderer.groundPart)), effects, exposure: stage?.exposure ?? effects.exposure, ...(stage?.flatBackground ? { flatBackground: displayExactClear(stage.flatBackground, record.renderer.hdr).slice(0, 3) } : {}), time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(stagedEffects, camera) };
-  // passTime only sets the clock of user passes, which a WebGPU scene never has, so it does not hold the frame back.
-  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal({ ...frame, passTime: undefined }, record.renderer) : null;
+  const frameRefusal = record.renderer.previewBackend === 'webgpu' ? webGpuFrameRefusal(frame, record.renderer) : null;
   if (frameRefusal) {
     pinWebGl2(record, frameRefusal);
     return prepareDraw(record, time, camera, frameOptions);
@@ -1077,7 +1076,6 @@ function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts =
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
-  if (scene.postPasses?.length) return 'user passes run on WebGL2';
   return null;
 }
 
@@ -1087,7 +1085,8 @@ function previewRendererChoice(scene, options, pin = null) {
   if (options.renderer !== 'auto') return { renderer: 'webgl2' };
   if (pin && pin.revision === scene.revision) return { renderer: 'webgl2', reason: pin.reason };
   const reason = webGl2OnlyPreviewFeature(scene, options)
-    ?? webGpuSceneRefusal(carryFrameFlush(scene.parts, [...drawnSceneParts(scene), ...placedGroundParts(scene)]), sceneRendererOptions(scene, options));
+    ?? webGpuSceneRefusal(carryFrameFlush(scene.parts, [...drawnSceneParts(scene), ...placedGroundParts(scene)]), sceneRendererOptions(scene, options))
+    ?? webGpuUserPassRefusal(scene.postPasses);
   return reason ? { renderer: 'webgl2', reason } : { renderer: 'webgpu' };
 }
 
@@ -1123,7 +1122,9 @@ function initializeWebGpuRenderer(scene, options) {
   }
   const withMeshBlend = installMeshBlend(renderer);
   const withRain = agentSceneModuleLoaded('rain') ? agentSceneModule('rain').installRain(withMeshBlend) : withMeshBlend;
-  const withPasses = agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('lineArt').installLineArt(withRain));
+  const withLineArt = agentSceneModule('lineArt').installLineArt(withRain);
+  const withUserPasses = agentSceneModuleLoaded('userPass') ? agentSceneModule('userPass').installUserPasses(withLineArt) : withLineArt;
+  const withPasses = agentSceneModule('pixelGrid').installPixelGrid(withUserPasses);
   return installCoplanarDiagnostics(withPasses, null, coplanarCarryFor(scene));
 }
 

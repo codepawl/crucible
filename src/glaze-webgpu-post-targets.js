@@ -125,6 +125,13 @@ export const postTargetMethods = {
     return this.passModules.lineArt.installWebGpuLineArt(this);
   },
 
+  installWebGpuUserPasses() {
+    if (!this.passModules?.userPass) {
+      throw new TypeError('WebGPUGlazeRenderer: installUserPasses needs the user pass module. Create the renderer with WebGPUGlazeRenderer.create({ passes: [installUserPasses] }) or pass passModules.userPass.');
+    }
+    return this.passModules.userPass.installWebGpuUserPasses(this);
+  },
+
   resolveNonHdrDestination(frame, width, height, swapView) {
     return hasActiveWebGpuPostStages(this, frame) ? ensureNonHdrPostStageSource(this, width, height).view : swapView;
   },
@@ -547,7 +554,8 @@ export const postTargetMethods = {
     let explosionPipeline = null;
     let explosionBindGroup = null;
     if (volumeFrame.hasExplosion) {
-      const explosion = this.volumeFog.explosionPassOptions(frame, postTarget ? 'rgba16float' : this.backend.format);
+      const explosionFormat = postTarget?.format ?? (postTarget?.pipeline ? 'rgba16float' : this.backend.format);
+      const explosion = this.volumeFog.explosionPassOptions(frame, explosionFormat);
       explosionPipeline = explosion.explosionPipeline;
       explosionBindGroup = explosion.explosionBindGroup;
     }

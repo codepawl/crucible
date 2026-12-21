@@ -66,8 +66,7 @@ export function hasActiveWebGpuPostStages(renderer, frame) {
 /** True when any installed WebGPU post stage reads the scene depth texture on this frame. */
 export function webGpuPostStagesNeedDepth(renderer, frame) {
   for (const stage of renderer.postStages ?? []) {
-    if (typeof stage?.record !== 'function') continue;
-    if (stage.needsDepth?.(renderer, frame)) return true;
+    if (stage?.needsDepth?.(renderer, frame)) return true;
   }
   return false;
 }
@@ -214,11 +213,13 @@ export async function loadWebGpuPassModules(parts, options = {}) {
   const needMeshBlend = hasPasses || parts.some(part => Boolean(part?.blend));
   const needPixelGrid = hasPasses;
   const needLineArt = hasPasses || Boolean(options.environment?.lines);
-  if (!needMeshBlend && !needPixelGrid && !needLineArt) return null;
-  const [meshBlend, pixelGrid, lineArt] = await Promise.all([
+  const needUserPass = hasPasses;
+  if (!needMeshBlend && !needPixelGrid && !needLineArt && !needUserPass) return null;
+  const [meshBlend, pixelGrid, lineArt, userPass] = await Promise.all([
     needMeshBlend ? import('./glaze-webgpu-mesh-blend.js') : null,
     needPixelGrid ? import('./glaze-webgpu-pixel-grid.js') : null,
     needLineArt ? import('./glaze-webgpu-line-art.js') : null,
+    needUserPass ? import('./glaze-webgpu-user-pass.js') : null,
   ]);
-  return { meshBlend, pixelGrid, lineArt };
+  return { meshBlend, pixelGrid, lineArt, userPass };
 }
