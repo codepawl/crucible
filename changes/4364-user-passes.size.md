@@ -1,0 +1,2 @@
+- entry:glaze-webgpu+lazy: Adds lazy WebGPU user post-process pass module (`src/glaze-webgpu-user-pass.js`, #4364).
+- entry:crucible-scene+lazy: Pulls the lazy WebGPU user post-process pass module through `glaze-webgpu` (#4364).

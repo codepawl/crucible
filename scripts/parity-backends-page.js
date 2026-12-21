@@ -25,6 +25,7 @@ import { installRenderPasses } from '../src/render-passes.js';
 import { installMeshBlend } from '../src/mesh-blend.js';
 import { installPixelGrid } from '../src/pixel-grid.js';
 import { installLineArt } from '../src/line-art.js';
+import { installUserPasses } from '../src/user-pass.js';
 import { installObjectMotionBlur, packObjectMotion, sampleWorldMatrices } from '../src/object-motion-blur.js';
 import { withWireframe } from '../src/wireframe-pass.js';
 import { applyWaterReflection, attachWaterReflection, attachWetMirror, wetMirrorSurface } from '../src/water-reflection.js';
@@ -816,11 +817,15 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   const frame = { ...frameFor(scene, options, time), ...patch?.frame };
   const needsMeshBlend = Boolean(patch?.meshBlend) || parts.some(part => Boolean(part.blend));
   const needsLineArt = Boolean(frame.lines);
+  const postPasses = patch?.postPasses ?? scene.postPasses ?? [];
+  const needsUserPasses = postPasses.length > 0;
+  const needsPassSupport = needsLineArt || postPasses.some(pass => Boolean(pass.objects) || Boolean(pass.needs?.length));
   const pixelGrid = scene.pixelGrid ?? patch?.pixelGrid ?? null;
   const installedPasses = [
-    ...(needsLineArt ? [installRenderPasses] : []),
+    ...(needsPassSupport ? [installRenderPasses] : []),
     ...(needsMeshBlend ? [installMeshBlend] : []),
     ...(needsLineArt ? [installLineArt] : []),
+    ...(needsUserPasses ? [installUserPasses] : []),
     ...(pixelGrid ? [installPixelGrid] : []),
   ];
   if (installedPasses.length > 0) options.passes = [...(options.passes ?? []), ...installedPasses];
@@ -837,7 +842,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   canvas.style.height = `${height}px`;
   document.body.append(canvas);
   const needsObjectMotion = Boolean(patch?.objectShift);
-  const needsDepthPass = needsObjectMotion || needsMeshBlend || needsLineArt;
+  const needsDepthPass = needsObjectMotion || needsMeshBlend || needsLineArt || needsUserPasses;
   const renderer = backend === 'webgl2'
     ? await createWebGl2Renderer(canvas, parts, options, frame, needsDepthPass)
     : await createGlazeRenderer(canvas, parts, { ...options, backend });
@@ -846,6 +851,10 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
     else if (wetMirrorSurface(parts)) attachWetMirror(renderer, parts);
     if (patch?.meshBlend && renderer.meshBlend) {
       renderer.meshBlend.radii = new Map(Object.entries(patch.meshBlend));
+    }
+    if (needsUserPasses && renderer.userPasses) {
+      renderer.userPasses.setAntialias(patch?.postPassesAntialias ?? scene.postPassesAntialias ?? 'fxaa');
+      renderer.userPasses.set(postPasses);
     }
     if (pixelGrid && renderer.pixelGrid) {
       renderer.pixelGrid.set(pixelGrid);

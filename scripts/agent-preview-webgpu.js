@@ -28,7 +28,7 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, meshBlend, pixelGrid, lineArt] = await Promise.all([
+    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, meshBlend, pixelGrid, lineArt, userPass] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
@@ -43,8 +43,9 @@ async function openRuntime() {
       import('../src/glaze-webgpu-mesh-blend.js'),
       import('../src/glaze-webgpu-pixel-grid.js'),
       import('../src/glaze-webgpu-line-art.js'),
+      import('../src/glaze-webgpu-user-pass.js'),
     ]);
-    const passModules = { meshBlend, pixelGrid, lineArt };
+    const passModules = { meshBlend, pixelGrid, lineArt, userPass };
     const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, materialSnippetModule, passModules, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
@@ -70,6 +71,13 @@ export function webGpuSceneRefusal(parts, options) {
   }
   if (runtime.unavailable) return runtime.unavailable;
   return runtime.support.supportsWebGpuGlazeScene(parts, options).reason;
+}
+
+/** Why WebGPU cannot translate the scene's user postPasses, or null when all passes translate cleanly. */
+export function webGpuUserPassRefusal(passes) {
+  if (!Array.isArray(passes) || passes.length === 0) return null;
+  if (!runtime || runtime.unavailable) return 'WebGPU is not open on this page';
+  return runtime.passModules.userPass.webGpuUserPassesRefusal(passes);
 }
 
 /** Why WebGPU cannot draw this frame, or null when it can. */

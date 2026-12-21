@@ -354,6 +354,7 @@ function compilationError(pass, error, built) {
  */
 export function installUserPasses(renderer) {
   if (renderer.userPasses) return renderer;
+  if (typeof renderer.installWebGpuUserPasses === 'function') return renderer.installWebGpuUserPasses();
   const backend = backendFor(renderer);
   const state = { passes: [], key: '[]', antialias: 'fxaa', entries: [], capture: null, copy: null, smooth: null, pool: [] };
   const builtByPass = new WeakMap();
@@ -642,4 +643,4 @@ export function installUserPasses(renderer) {
   return renderer;
 }
 
-installUserPasses.backends = Object.freeze(['webgl2']);
+installUserPasses.backends = Object.freeze(['webgl2', 'webgpu']);

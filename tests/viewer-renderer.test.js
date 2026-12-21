@@ -218,17 +218,17 @@ test('explicit webgl2 preference never loads WebGPU support or renderer modules'
 });
 
 test('WebGL2-only passes and unsupported frames fall back to WebGL2 with reasons in device.tried', async () => {
-  const userPassRig = makeRig();
+  const webGl2OnlyRig = makeRig();
   let installedOn = null;
-  const fakeUserPass = renderer => { installedOn = renderer; };
-  fakeUserPass.backends = installUserPasses.backends;
-  const openedPass = await openViewerRenderer(userPassRig.config({
-    rendererOptions: { ...BASE_OPTIONS, passes: [fakeUserPass] },
+  const webGl2OnlyPass = renderer => { installedOn = renderer; };
+  webGl2OnlyPass.backends = ['webgl2'];
+  const openedPass = await openViewerRenderer(webGl2OnlyRig.config({
+    rendererOptions: { ...BASE_OPTIONS, passes: [webGl2OnlyPass] },
   }));
   assert.equal(openedPass.device.backend, 'webgl2');
   assert.match(openedPass.device.tried[0].reason, /installed render passes require WebGL2/);
   assert.equal(installedOn, openedPass.renderer);
-  assert.equal(userPassRig.loads.webgpu, 0);
+  assert.equal(webGl2OnlyRig.loads.webgpu, 0);
 
   const frameRig = makeRig();
   const openedFrame = await openViewerRenderer(frameRig.config({
@@ -240,7 +240,7 @@ test('WebGL2-only passes and unsupported frames fall back to WebGL2 with reasons
 
   const meshBlendRig = makeRig();
   const openedBlend = await openViewerRenderer(meshBlendRig.config({
-    rendererOptions: { ...BASE_OPTIONS, passes: [installMeshBlend] },
+    rendererOptions: { ...BASE_OPTIONS, passes: [installMeshBlend, installUserPasses] },
   }));
   assert.equal(openedBlend.device.backend, 'webgpu');
   assert.equal(meshBlendRig.loads.webgl2, 0);
@@ -248,10 +248,11 @@ test('WebGL2-only passes and unsupported frames fall back to WebGL2 with reasons
 
 test('explicit webgpu throws on unsupported scenes without falling back to WebGL2', async () => {
   const rig = makeRig();
+  const webGl2OnlyPass = Object.assign(() => {}, { backends: ['webgl2'] });
   await assert.rejects(
     openViewerRenderer(rig.config({
       backend: 'webgpu',
-      rendererOptions: { ...BASE_OPTIONS, passes: [installUserPasses] },
+      rendererOptions: { ...BASE_OPTIONS, passes: [webGl2OnlyPass] },
     })),
     /No device could run backend "webgpu".*installed render passes require WebGL2/s,
   );
