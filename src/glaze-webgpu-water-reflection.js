@@ -621,7 +621,9 @@ export function attachWebGpuWaterReflection(renderer, surface, { scale, updateEv
     if (updateParts) renderer.updateParts = updateParts;
     if (updatePartVertices) renderer.updatePartVertices = updatePartVertices;
     mirror.releaseTarget();
-    mirror.writeUniforms({ matrix: null, height: 0, drawing: false, enabled: false });
-    renderer.rebuildExtendedFrameBindGroups();
+    if (!renderer.disposed && mirror.uniformBuffer) {
+      mirror.writeUniforms({ matrix: null, height: 0, drawing: false, enabled: false });
+      renderer.rebuildExtendedFrameBindGroups();
+    }
   };
 }

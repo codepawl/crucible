@@ -6,6 +6,7 @@ import { materialMapRefusal } from './glaze-webgpu-material-maps.js';
 import { gpuShaderStageFlags } from './glaze-webgpu-resources.js';
 import { EMISSION_FRESNEL_IOR_RANGE, validateMaterialLayers } from './material-layers.js';
 import { surfaceCoverBlock } from './glaze-webgpu-surface-cover.js';
+import { materialSnippetExtraFloatCount } from './glaze-webgpu-snippet-support.js';
 import { wearBlock } from './glaze-webgpu-wear.js';
 
 export const LAYER_MAP_NAMES = Object.freeze([
@@ -198,13 +199,21 @@ export function layerUniformBlock(material) {
   ];
 }
 
-/** Combines wear, surfaceCover and layer uniform blocks appended after ClipBlock in group 1 binding 2. */
+/** Number of extra floats preceding a material snippet's uniform slots in group 1 binding 2. */
+export function batchSnippetOffsetFloats(material) {
+  return (wearBlock(material?.wear ?? null)?.length ?? 0)
+    + (surfaceCoverBlock(material?.surfaceCover ?? null)?.length ?? 0)
+    + (layerUniformBlock(material)?.length ?? 0);
+}
+
+/** Combines wear, surfaceCover, layer and snippet uniform blocks appended after ClipBlock in group 1 binding 2. */
 export function batchExtraUniforms(material) {
   const wear = wearBlock(material?.wear ?? null);
   const cover = surfaceCoverBlock(material?.surfaceCover ?? null);
   const layers = layerUniformBlock(material);
-  if (!wear && !cover && !layers) return null;
-  return [...(wear ?? []), ...(cover ?? []), ...(layers ?? [])];
+  const snippetFloats = materialSnippetExtraFloatCount(material);
+  if (!wear && !cover && !layers && !snippetFloats) return null;
+  return [...(wear ?? []), ...(cover ?? []), ...(layers ?? []), ...(snippetFloats ? new Array(snippetFloats).fill(0) : [])];
 }
 
 /** Struct fields appended to ClipBlock when layer features are active on the batch. */
