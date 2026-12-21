@@ -1,17 +1,13 @@
 import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
-import { installInstanceOcclusion } from './render-occlusion.js';
 import './site-chrome.js';
-import { prepareParts } from './program-preparation.js';
 import './site.css';
 import './showcase.css';
 import './pointer-light.js';
-import { CrucibleRenderer } from './renderer.js';
 import { createSharedTextures, loadGltf } from './gltf.js';
 import { loadHdri } from './hdri.js';
 import { loadViewTransformForRendererOptions } from './view-transform-loading.js';
 import { resolveSceneFileCascades } from './cascaded-shadows.js';
 import { mergePartLights, showcaseEnvironment, withSceneFileLights } from './dense-lods.js';
-import { applyWaterReflection, attachWaterReflection } from './water-reflection.js';
 import { applyFileSceneMaterialOverridesWithReplacements, needsMaterialSnippetsForOverrides, needsWorldMaterialsForOverrides } from './file-scene-overrides.js';
 
 // The mirror redraws every second lit frame while the camera moves: about 1.3 ms off the orbiting port frame
@@ -114,7 +110,7 @@ const SPINNER_ICON = '<svg class="status-icon spinner" viewBox="0 0 24 24" width
 const WARNING_ICON = '<svg class="status-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5M12 7.8v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ERROR_ICON = '<svg class="status-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
-const canvas = document.querySelector('#showcase-viewport');
+let canvas = document.querySelector('#showcase-viewport');
 const frame = document.querySelector('.showcase-frame');
 const status = document.querySelector('#showcase-status');
 const notice = document.querySelector('#showcase-notice');
@@ -147,7 +143,15 @@ const orbitController = createOrbitController({
 const orbit = { yaw: 0, pitch: 0, distance: 1, target: [0, 0, 0] };
 const limits = { minDistance: 0.1, maxDistance: 10, boundsMin: [-1, -1, -1], boundsMax: [1, 1, 1] };
 const homeView = { yaw: 0, pitch: 0, distance: 1, target: [0, 0, 0] };
+let viewerHandle = null;
 let renderer = null;
+let device = null;
+let detachOrbitControls = null;
+let activeReflectionSurface = null;
+let activeReflectionOptions = WATER_REFLECTION_OPTIONS;
+let detachActiveReflection = () => {};
+let activePostPasses = null;
+let activeRendererConfig = null;
 let scene = null;
 let currentId = null;
 let loadingId = null;
@@ -246,6 +250,10 @@ async function applyAtmosphere() {
   if (!renderer || !scene || !baseEnvironment) return;
   const ticket = ++atmosphereRequest;
   const resolved = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState, baseEffects);
+  if (resolved.needsPostStepsAddon && device?.backend === 'webgpu' && viewerHandle) {
+    const switched = await viewerHandle.fallbackToWebGl2('post steps (sun rays or lens glare) require WebGL2 (#4361)');
+    if (!switched || ticket !== atmosphereRequest || !renderer) return;
+  }
   if (resolved.needsLookAddon) await import('./view-transform-shader.js');
   if (resolved.needsRainAddon) {
     const { installRain } = await import('./rain.js');
@@ -536,7 +544,7 @@ function draw(timestamp = performance.now()) {
     renderer.updateParts(clip.moving ?? clip.asset.parts);
   }
   tuneViewerResolution(renderer, false);
-  renderer.render({ ...cameraFrame(pose.eye), time: scene.clock ? scene.animation.time : timestamp / 1000, eye: pose.eye, target: pose.target });
+  viewerHandle?.draw({ ...cameraFrame(pose.eye), time: scene.clock ? scene.animation.time : timestamp / 1000, eye: pose.eye, target: pose.target });
   if ((pose.active || shouldAnimateContinuously()) && !document.hidden && canvasVisible) requestDraw();
 }
 
@@ -577,8 +585,8 @@ function requestDraw() {
   if (!scheduledFrame && !document.hidden && canvasVisible) scheduledFrame = requestAnimationFrame(draw);
 }
 
-if (typeof IntersectionObserver === 'function' && canvas) {
-  new IntersectionObserver(entries => {
+const visibilityObserver = typeof IntersectionObserver === 'function'
+  ? new IntersectionObserver(entries => {
     canvasVisible = entries.some(entry => entry.isIntersecting);
     if (canvasVisible && !document.hidden) {
       lastFrameTimestamp = 0;
@@ -587,8 +595,9 @@ if (typeof IntersectionObserver === 'function' && canvas) {
       cancelAnimationFrame(scheduledFrame);
       scheduledFrame = 0;
     }
-  }, { threshold: 0.01 }).observe(canvas);
-}
+  }, { threshold: 0.01 })
+  : null;
+if (canvas) visibilityObserver?.observe(canvas);
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -650,9 +659,61 @@ async function applyShowcaseMaterials(parts, materials) {
   return applyFileSceneMaterialOverridesWithReplacements(parts, materials, worldMaterialShader, materialSnippet?.normalizeMaterialSnippet ?? null).parts;
 }
 
+let activeWaterReflectionModule = null;
+
+async function attachRendererFeatures(targetRenderer, targetDevice, request) {
+  if (targetDevice.backend === 'webgl2') {
+    const { installInstanceOcclusion } = await import('./render-occlusion.js');
+    if (request !== loadingRequest || targetRenderer.disposed) return;
+    installInstanceOcclusion(targetRenderer);
+  }
+  detachActiveReflection();
+  if (activeReflectionSurface && activeWaterReflectionModule) {
+    detachActiveReflection = activeWaterReflectionModule.attachWaterReflection(targetRenderer, activeReflectionSurface, activeReflectionOptions);
+  } else {
+    detachActiveReflection = () => {};
+  }
+  if (activePostPasses && targetRenderer.userPasses) {
+    targetRenderer.userPasses.setAntialias('fxaa');
+    targetRenderer.userPasses.set(activePostPasses);
+  }
+}
+
+async function openShowcaseRenderer({ request, id, parts, rendererOptions, sampleFrame, forceFreshCanvas = false }) {
+  const { createViewerRenderer } = await import('./viewer-renderer.js');
+  const nextHandle = await createViewerRenderer({
+    canvas,
+    parts,
+    rendererOptions,
+    frame: sampleFrame,
+    feature: `Showcase scene (${id})`,
+    forceFreshCanvas,
+    onCanvasChange: nextCanvas => {
+      canvas = nextCanvas;
+      bindCanvas(canvas);
+    },
+    onRebuilt: async ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+      if (request !== loadingRequest) return;
+      device = nextDevice;
+      renderer = nextRenderer;
+      canvas = nextCanvas;
+      await renderer.programsReady();
+      if (request !== loadingRequest) return;
+      await attachRendererFeatures(renderer, device, request);
+      if (request !== loadingRequest) return;
+      requestDraw();
+    },
+    onFailed: error => {
+      if (request !== loadingRequest) return;
+      showStatus('error', `Could not recover ${SCENE_LABELS[id]}: ${error.message}`);
+    },
+  });
+  return nextHandle;
+}
+
 // Adds the other parts of a staged world once they have downloaded, then swaps the first frame's small sky for the full one.
 async function finishWorld(world) {
-  const { request, description, asset, sharedTextures, detachReflection, remainingDownloads, abort } = world;
+  const { request, description, asset, sharedTextures, remainingDownloads, abort } = world;
   const isCurrent = () => request === loadingRequest;
   try {
     const [remainingModels, fullMap] = await remainingDownloads;
@@ -680,19 +741,57 @@ async function finishWorld(world) {
     const allParts = await applyShowcaseMaterials(inWholeWorldOrder(files), description.materials);
     if (!isCurrent()) return;
     // The reflecting surface is found over the whole world, as in a one-piece load, so a part that arrives late can take the mirror.
-    const reflection = description.waterReflection ? applyWaterReflection(allParts) : { parts: allParts, surface: null };
+    const waterReflection = description.waterReflection ? (activeWaterReflectionModule ??= await import('./water-reflection.js')) : null;
+    if (!isCurrent()) return;
+    const reflection = waterReflection ? waterReflection.applyWaterReflection(allParts) : { parts: allParts, surface: null };
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     await whilePreparing(async () => {
-      // The new parts bring water and instancing into the main program; linking it here keeps replaceParts from blocking on it.
-      await prepareParts(renderer, reflection.parts, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
-      if (!isCurrent()) return;
-      renderer.replaceParts(reflection.parts);
-      detachReflection();
-      attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
-      applyLimits(description, allParts, homeView);
       // The renderer was built with the first part's lights; the lights of every part replace them here, under the scene file's own.
       baseEnvironment = withSceneFileLights(mergePartLights(lightsPerPart), description.renderer?.environment);
       if (fullMap) baseMap = fullMap;
+      activeReflectionSurface = reflection.surface;
+      if (device?.backend === 'webgl2') {
+        // The new parts bring water and instancing into the main program; linking it here keeps replaceParts from blocking on it.
+        const { prepareParts } = await import('./program-preparation.js');
+        if (!isCurrent()) return;
+        await prepareParts(renderer, reflection.parts, { timeoutMilliseconds: PREPARE_TIMEOUT_MILLISECONDS });
+        if (!isCurrent()) return;
+        renderer.replaceParts(reflection.parts);
+        detachActiveReflection();
+        detachActiveReflection = waterReflection
+          ? waterReflection.attachWaterReflection(renderer, reflection.surface, activeReflectionOptions)
+          : () => {};
+      } else if (activeRendererConfig) {
+        const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
+        const nextEnvironment = { ...baseEnvironment, ...(baseMap ? { map: baseMap } : {}) };
+        const nextOptions = { ...activeRendererConfig.rendererOptions, compactColor: !hasBlendedWater, environment: nextEnvironment };
+        const previousHandle = viewerHandle;
+        const nextHandle = await openShowcaseRenderer({
+          request,
+          id: world.id,
+          parts: reflection.parts,
+          rendererOptions: nextOptions,
+          sampleFrame: scene?.frame ?? null,
+          forceFreshCanvas: true,
+        });
+        if (!isCurrent()) {
+          nextHandle.dispose();
+          return;
+        }
+        detachActiveReflection();
+        detachActiveReflection = () => {};
+        previousHandle?.dispose();
+        viewerHandle = nextHandle;
+        renderer = nextHandle.renderer;
+        device = nextHandle.device;
+        canvas = nextHandle.canvas;
+        activeRendererConfig = { parts: reflection.parts, rendererOptions: nextOptions };
+        await renderer.programsReady();
+        if (!isCurrent()) return;
+        await attachRendererFeatures(renderer, device, request);
+        if (!isCurrent()) return;
+      }
+      applyLimits(description, allParts, homeView);
       await applyAtmosphere();
       if (isCurrent()) await prepareCurrentFrame();
     });
@@ -767,10 +866,14 @@ async function selectScene(id) {
     // A queued frame can fire while the next scene waits for its programs.
     // Let draw() pause until both the renderer and its frame are ready.
     scene = null;
-    renderer?.dispose();
+    detachActiveReflection();
+    detachActiveReflection = () => {};
+    viewerHandle?.dispose();
+    viewerHandle = null;
     disposeScene?.();
     disposeScene = null;
     renderer = null;
+    device = null;
     const rendererOptions = description.renderer ?? {};
     await loadViewTransformForRendererOptions(rendererOptions);
     if (request !== loadingRequest) return;
@@ -796,31 +899,54 @@ async function selectScene(id) {
     }
     const stagedParts = await applyShowcaseMaterials(setup?.parts ?? asset.parts, description.materials);
     if (request !== loadingRequest) return;
-    const reflection = description.waterReflection ? applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
+    const waterReflection = description.waterReflection ? (activeWaterReflectionModule ??= await import('./water-reflection.js')) : null;
+    if (request !== loadingRequest) return;
+    const reflection = waterReflection ? waterReflection.applyWaterReflection(stagedParts) : { parts: stagedParts, surface: null };
     sceneHasAnimatedWater = hasAnimatedWater(reflection.parts);
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-    renderer = new CrucibleRenderer(canvas, reflection.parts, {
+    const passInstallers = passes
+      ? [passes[2].installCameraEffects, passes[0].installRenderPasses, passes[1].installUserPasses]
+      : undefined;
+    const resolvedRendererOptions = {
       createGpuTimer,
-      ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
+      ground: false,
+      hdr: true,
+      depth: true,
+      compactColor: !hasBlendedWater,
+      samples: 4,
+      memoryBudgetMiB: 384,
       ...rendererOptions,
       ...setup?.options,
       shadowCascades,
       environment,
       deferProgramLink: true,
+      ...(passInstallers ? { passes: passInstallers } : {}),
+    };
+    const initialFrame = { exposure: description.exposure ?? 1, ...(description.frame ?? {}), eye: description.eye, target: description.target };
+    activeReflectionSurface = reflection.surface;
+    activeReflectionOptions = setup?.reflection ?? WATER_REFLECTION_OPTIONS;
+    activePostPasses = description.postPasses ?? null;
+    activeRendererConfig = { parts: reflection.parts, rendererOptions: resolvedRendererOptions };
+    const nextHandle = await openShowcaseRenderer({
+      request,
+      id,
+      parts: reflection.parts,
+      rendererOptions: resolvedRendererOptions,
+      sampleFrame: initialFrame,
     });
+    if (request !== loadingRequest) {
+      nextHandle.dispose();
+      return;
+    }
+    viewerHandle = nextHandle;
+    renderer = nextHandle.renderer;
+    device = nextHandle.device;
+    canvas = nextHandle.canvas;
     showStatus('loading', `Preparing ${SCENE_LABELS[id]}…`);
     await renderer.programsReady();
     if (request !== loadingRequest) return;
-    installInstanceOcclusion(renderer);
-    const detachReflection = attachWaterReflection(renderer, reflection.surface, setup?.reflection ?? WATER_REFLECTION_OPTIONS);
-    if (passes) {
-      const [{ installRenderPasses }, { installUserPasses }, { installCameraEffects }] = passes;
-      installCameraEffects(renderer);
-      installRenderPasses(renderer);
-      installUserPasses(renderer);
-      renderer.userPasses.setAntialias('fxaa');
-      renderer.userPasses.set(description.postPasses);
-    }
+    await attachRendererFeatures(renderer, device, request);
+    if (request !== loadingRequest) return;
     baseEffects = structuredClone(description.frame?.effects ?? {});
     scene = { frame: { exposure: description.exposure ?? 1, ...(description.frame ?? {}) } };
     const duration = asset.animations?.[0]?.duration;
@@ -846,7 +972,7 @@ async function selectScene(id) {
       if (request !== loadingRequest) return;
       installCameraEffects(renderer);
     }
-    if (initialAtmosphere.needsPostStepsAddon) {
+    if (initialAtmosphere.needsPostStepsAddon && device.backend === 'webgl2') {
       const { installPostSteps } = await import('./post-steps.js');
       if (request !== loadingRequest) return;
       installPostSteps(renderer);
@@ -855,13 +981,16 @@ async function selectScene(id) {
     continuousAnimation = false;
     renderViewpoints(id);
     renderAtmosphereControls();
-    history.replaceState(null, '', `?scene=${id}${location.hash}`);
+    const nextUrlQuery = new URLSearchParams(location.search);
+    nextUrlQuery.set('scene', id);
+    history.replaceState(null, '', `?${nextUrlQuery.toString()}${location.hash}`);
     title.textContent = description.title;
     blurb.textContent = description.blurb;
     showCredits(description.credits);
     const staged = remainingUrls.length > 0 || previewUrl !== null;
     window.__showcase = {
-      renderer,
+      get renderer() { return renderer; },
+      get device() { return device; },
       scene,
       orbit,
       draw,
@@ -887,7 +1016,7 @@ async function selectScene(id) {
     progressLabel = `Loading the rest of ${SCENE_LABELS[id]}`;
     status.dataset.phase = 'rest';
     showProgress(progressLabel, meter);
-    finishWorld({ id, request, description, asset, sharedTextures, ranks: await readPartRanks(model), detachReflection, remainingDownloads, abort });
+    finishWorld({ id, request, description, asset, sharedTextures, ranks: await readPartRanks(model), remainingDownloads, abort });
   } catch (error) {
     if (request !== loadingRequest) return;
     markPressedTab(currentId);
@@ -896,26 +1025,33 @@ async function selectScene(id) {
   }
 }
 
-attachOrbitControls(canvas, orbitController, {
-  keyTarget: canvas,
-  onInteract: kind => {
-    if (atmosphereState.turntable) {
-      atmosphereState.turntable = false;
-      renderAtmosphereControls();
-      applyAtmosphere();
-    }
-    if (kind === 'reset' && scene) scene.detailView = false;
-    const nextViewpoint = kind === 'reset' ? 'overview' : null;
-    if (activeViewpoint !== nextViewpoint) {
-      activeViewpoint = nextViewpoint;
-      syncViewpointButtons();
-    }
-  },
-  onChange: () => {
-    syncOrbit();
-    requestDraw();
-  },
-});
+function bindCanvas(targetCanvas) {
+  detachOrbitControls?.dispose?.();
+  visibilityObserver?.disconnect();
+  if (targetCanvas) visibilityObserver?.observe(targetCanvas);
+  detachOrbitControls = attachOrbitControls(targetCanvas, orbitController, {
+    keyTarget: targetCanvas,
+    onInteract: kind => {
+      if (atmosphereState.turntable) {
+        atmosphereState.turntable = false;
+        renderAtmosphereControls();
+        applyAtmosphere();
+      }
+      if (kind === 'reset' && scene) scene.detailView = false;
+      const nextViewpoint = kind === 'reset' ? 'overview' : null;
+      if (activeViewpoint !== nextViewpoint) {
+        activeViewpoint = nextViewpoint;
+        syncViewpointButtons();
+      }
+    },
+    onChange: () => {
+      syncOrbit();
+      requestDraw();
+    },
+  });
+}
+
+bindCanvas(canvas);
 
 resetButton.addEventListener('click', () => selectViewpoint('overview'));
 window.addEventListener('resize', () => {

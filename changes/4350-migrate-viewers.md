@@ -1,0 +1,1 @@
+- Page viewers (`object`, `motion`, `nature`, `showcase`, `view2d`, landing foundry) and `createShowcaseViewer` now pick WebGPU or WebGL2 through the device policy with lazy loading and device-loss recovery (#4350)

@@ -1,6 +1,6 @@
 // The pour scene of the home page, rendered live by Crucible as round splats with their light already in the colour. The page
 // scroll is the timeline: the pot tilts, the stream fills an icosahedron mould, the cast cools, leaves the mould and turns.
-import { CrucibleRenderer } from './renderer.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 import { box, cylinder, sphere } from './geometry.js';
 import { installUserPasses } from './user-pass.js';
 import { isForcedLiveStory, isSoftwareWebGLRenderer } from './landing-story.js';
@@ -475,8 +475,9 @@ function timelineAt(progress, staged = false, pourStart = 0.16) {
   };
 }
 
-// Builds the foundry in a canvas with Crucible. Returns null when the engine, the pass addon or WebGL2 is not available.
-export async function createFoundry(canvas) {
+// Builds the foundry in a canvas through Crucible's device policy. Returns null when no backend is available.
+export async function createFoundry(initialCanvas, { backend } = {}) {
+  let canvas = initialCanvas;
   const look = FOUNDRY_LOOKS.splats;
   const smallScreen = Math.min(window.innerWidth, window.innerHeight) < 520;
   const sparkCount = smallScreen ? Math.ceil(look.sparkCount / 2) : look.sparkCount;
@@ -497,7 +498,9 @@ export async function createFoundry(canvas) {
   const blocky = Boolean(look.blocky);
   const parts = [];
   const groups = {};
-  let renderer;
+  let viewerHandle = null;
+  let renderer = null;
+  let device = null;
   let drawnParts = parts;
   let lastView = null;
   let softwareRenderer = false;
@@ -536,13 +539,40 @@ export async function createFoundry(canvas) {
     for (let index = 0; index < sparkCount + emberCount; index++) add('spark', `Spark ${index}`, ball, sparkMaterial);
     const pixelRatio = pixelRatioForCanvas();
     if (look.splats) drawnParts = [{ name: 'Anchor', geometry: block, matrix: HIDDEN_MATRIX, material: solid(look.pot) }];
-    renderer = new CrucibleRenderer(canvas, drawnParts, { ground: false, transparent: true, depth: look.edges > 0.5, hdr: look.hdr, samples: look.pixelArt ? 1 : 4, memoryBudgetMiB: 256, pixelRatio, environment: look.environment });
-    installUserPasses(renderer);
-    if (look.pixelArt && look.pixelSize > 1) renderer.userPasses.setAntialias('off');
+    viewerHandle = await createViewerRenderer({
+      canvas,
+      parts: drawnParts,
+      rendererOptions: {
+        ground: false,
+        transparent: true,
+        depth: look.edges > 0.5,
+        hdr: look.hdr,
+        samples: look.pixelArt ? 1 : 4,
+        memoryBudgetMiB: 256,
+        pixelRatio,
+        environment: look.environment,
+        passes: [installUserPasses],
+      },
+      backend,
+      feature: 'Landing foundry scene',
+      onCanvasChange: nextCanvas => {
+        canvas = nextCanvas;
+      },
+      onRebuilt: ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+        device = nextDevice;
+        renderer = nextRenderer;
+        canvas = nextCanvas;
+        if (look.pixelArt && look.pixelSize > 1) renderer.userPasses?.setAntialias?.('off');
+      },
+    });
+    renderer = viewerHandle.renderer;
+    device = viewerHandle.device;
+    canvas = viewerHandle.canvas;
+    if (look.pixelArt && look.pixelSize > 1) renderer.userPasses?.setAntialias?.('off');
     const gl = renderer.context;
     const debugRenderer = gl?.getExtension?.('WEBGL_debug_renderer_info');
-    const rendererName = (debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(gl.RENDERER)) ?? '';
-    softwareRenderer = !isForcedLiveStory(location.search) && isSoftwareWebGLRenderer(rendererName);
+    const rendererName = (debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(gl.RENDERER)) ?? device.gpu ?? '';
+    softwareRenderer = !isForcedLiveStory(location.search) && (device.software || isSoftwareWebGLRenderer(rendererName));
     if (softwareRenderer) {
       renderer.pixelRatio = pixelRatioForCanvas();
       renderer.resize();
@@ -1126,13 +1156,14 @@ export async function createFoundry(canvas) {
   }
 
   function draw() {
+    if (!renderer || !viewerHandle) return;
     const scene = layout();
     const view = viewOf(scene);
     renderer.updateParts(drawnParts);
-    renderer.userPasses.set(passesFor(scene, view));
+    renderer.userPasses?.set?.(passesFor(scene, view));
     const glow = look.glowLight;
     const meltPoint = transformPoint(scene.potMatrix, [0.1, 1.2, 0]);
-    renderer.render({
+    viewerHandle.draw({
       eye: view.eye, target: view.target, fov: view.fov, effects: look.effects,
       environment: {
         ...look.environment,
@@ -1160,11 +1191,20 @@ export async function createFoundry(canvas) {
 
   return {
     softwareRenderer,
+    get device() { return device; },
+    get renderer() { return renderer; },
+    get canvas() { return canvas; },
     set(values) { Object.assign(state, values); },
     draw,
     resize() {
+      if (!renderer) return;
       renderer.pixelRatio = pixelRatioForCanvas();
       renderer.resize();
+    },
+    dispose() {
+      viewerHandle?.dispose();
+      viewerHandle = null;
+      renderer = null;
     },
     // Values for the page readouts, taken from the scene state.
     readout() {

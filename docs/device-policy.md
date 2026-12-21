@@ -4,7 +4,7 @@ One rule picks the device for every part of Crucible that can run on more than o
 
 This page covers the module that holds the rule. Features move onto it one pull request at a time ([epic #4350](https://github.com/codepawl/crucible/issues/4350)); until a feature says it takes `backend`, it behaves as before.
 
-Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)) the light bake (see [light-bake.md](light-bake.md#device)) and the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
+Adopters so far: the mesh-map bakes (`bakeMeshMapAsync`, `bakeHighToLowMapsAsync`, see [material-maps.md](material-maps.md)), the light bake (see [light-bake.md](light-bake.md#device)), the `<crucible-scene>` element (see [pack.md](pack.md#which-device-draws)), `createShowcaseViewer` (`@codepawlhq/crucible/addons/showcase`) and the site page viewers (`index`, `object`, `motion`, `nature`, `showcase`, `view2d`). In the mesh-map bakes an explicit `webgpu` that cannot run throws and says to pass `auto`; `auto` and `gpu` fall back to WASM or the CPU and say why in `device.tried`.
 
 ## Share a device with an addon
 
@@ -182,6 +182,12 @@ On an RTX 3060, eight scenes that reach WebGPU (a box beside a sphere, and the c
 The element opens its renderer through the policy (`src/scene-pack-renderer.js`, loaded after the poster shows, so the entry stays small and a WebGL2-only page never loads the WebGPU code). `auto` takes WebGPU when the page has it, the scene passes `supportsWebGpuGlazeScene` and the first frame passes `supportsWebGpuGlazeFrame`, and WebGL2 otherwise. A `backend` attribute (or the page preference) picks one, and an explicit `webgpu` that cannot run raises `crucible-scene-error` instead of falling back. `element.device` and the `crucible-scene-ready` event carry the report.
 
 The element asks WebGL2 for `depth: true`, which only the depth readback and the lens blur stage read. The WebGPU renderer draws depth of field itself, so the option is left out there. The WebGPU renderer takes the view transform from its options, so the element passes the scene's `viewTransform` as an option, as the parity page does. A canvas keeps the context type it was first asked for, so each attempt (WebGPU, then WebGL2) draws on a canvas of its own. A lost WebGPU device rebuilds the renderer from the scene in memory: the first loss opens a fresh WebGPU device, a second loss or a WebGPU frame that throws stays on WebGL2, and `crucible-scene-device` reports each rebuild. `npm run smoke:crucible-scene` packs scenes, draws each on both devices in headless Chrome, compares them by FLIP and destroys the WebGPU device twice under a live element.
+
+## Page viewers and `createShowcaseViewer`
+
+The site viewers (`src/landing-scene.js`, `src/main.js`, `src/motion-player.js`, `src/nature-viewer.js`, `src/showcase.js`, `src/view2d.js`) and `createShowcaseViewer` (`src/showcase-viewer.js`) open renderers through `src/viewer-renderer.js`. Under `auto` or `?backend=`, each viewer checks `supportsWebGpuGlazeScene` and `supportsWebGpuGlazeFrame`. Supported scenes draw on WebGPU, while unsupported scenes fall back to WebGL2 with reasons in `device.tried`. Pages forced to `?backend=webgl2` or lacking WebGPU never download WebGPU modules.
+
+Switching backends across scenes or recovering from device loss swaps in a fresh canvas element. The first WebGPU device loss retries on a fresh WebGPU device. A second loss or a failed WebGPU draw moves the viewer to WebGL2. `createShowcaseViewer` accepts a `backend` option and exposes the active report on `viewer.device`.
 
 ## One GPU device
 
