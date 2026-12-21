@@ -1071,13 +1071,12 @@ function sceneRendererOptions(scene, { memoryBudgetMiB, backend, transparent = f
 }
 
 // The preview wires these into the WebGL2 renderer only, so a scene that uses one draws on WebGL2 under `auto` (#4364). What a
-// frame asks for (a pass, a post effect, line art, rain) is judged per frame by webGpuFrameRefusal instead.
+// frame asks for (a pass, a post effect, line art) is judged per frame by webGpuFrameRefusal instead.
 function webGl2OnlyPreviewFeature(scene, { transparent = false, referenceParts = [], importedAsset = false }) {
   if (transparent) return 'a transparent preview grades its alpha on WebGL2';
   if (referenceParts.length) return 'reference images draw on WebGL2';
   if (!scene.environment.clay && (scene.sequenceTextures?.().length ?? 0) > 0) return 'image sequences draw on WebGL2';
   if (scene.environment.wind) return 'wind draws on WebGL2';
-  if (scene.environment.rain) return 'rain draws on WebGL2';
   if (scene.environment.lines) return 'line art draws on WebGL2';
   if (scene.postPasses?.length) return 'user passes run on WebGL2';
   if (scene.pixelGrid) return 'the pixel grid draws on WebGL2';
@@ -1124,6 +1123,9 @@ function initializeWebGpuRenderer(scene, options) {
   const renderer = createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform });
   if (agentSceneModuleLoaded('waterReflection')) {
     agentSceneModule('waterReflection').attachWetMirror(renderer, scene.parts);
+  }
+  if (agentSceneModuleLoaded('rain')) {
+    agentSceneModule('rain').installRain(renderer);
   }
   return installCoplanarDiagnostics(renderer, null, coplanarCarryFor(scene));
 }

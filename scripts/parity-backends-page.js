@@ -828,6 +828,7 @@ async function parityRender({ recipe, lookData, backend, width, height, time, te
   try {
     if (reflected?.surface) attachWaterReflection(renderer, reflected.surface);
     else if (wetMirrorSurface(parts)) attachWetMirror(renderer, parts);
+    if (frame.rain || options.environment?.rain) agentSceneModule('rain').installRain(renderer);
     if (frame.pass !== undefined || needsObjectMotion) installRenderPasses(renderer);
     if (needsObjectMotion) {
       const current = sampleWorldMatrices(parts);
