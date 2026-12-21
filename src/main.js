@@ -1,6 +1,8 @@
 import './site-chrome.js';
 import './style.css';
-import { CrucibleRenderer, groundPart, studioFloorHeight } from './renderer.js';
+import { mat4 } from 'gl-matrix';
+import { createViewerRenderer } from './viewer-renderer.js';
+import { geometryBoundingSphere } from './render-culling.js';
 import { createAdaptiveResolution, createGpuTimer } from './adaptive-quality.js';
 import { attachOrbitControls, createOrbitController } from './site-controls.js';
 import { loadSampleModel } from './model.js';
@@ -8,7 +10,7 @@ import { downloadGlb } from './export.js';
 import { assemblyBounds, assemblyOffset, distanceToFill } from './assembly.js';
 import { approachValue } from './preview-transition.js';
 
-const canvas = document.querySelector('#viewport');
+let canvas = document.querySelector('#viewport');
 const renderParameters = new URLSearchParams(location.search);
 const isExport = renderParameters.get('export') === '1';
 // Live viewing lowers the resolution when frames run long. An export keeps full quality, so it has none.
@@ -46,7 +48,12 @@ const looks = {
   cool: { lightDirection: [4, 5, 3], temperature: -0.14, contrast: 1.05 },
 };
 let tourOrigin = 0;
-let renderer;
+let viewerHandle = null;
+let renderer = null;
+let device = null;
+let initializeToken = 0;
+let canvasController = null;
+let detachOrbitControls = null;
 let scheduledFrame = 0;
 let lastTime = 0;
 let frameCount = 0;
@@ -77,9 +84,37 @@ const MICROSCOPE_FILL = 0.3;
 // The default studio floor is as dark as the backdrop, so the black stand sinks into it. This sample stands on a floor that is about twice as light
 // (the floor shader scales its tone by the floor colour), which the stand and its shadow read against.
 const MICROSCOPE_FLOOR_COLOR = [0.08, 0.1, 0.12];
+function computeFloorHeight(visibleParts) {
+  let bottom = Infinity;
+  let top = -Infinity;
+  for (const { geometry, matrix } of visibleParts) {
+    if (!geometry?.positions?.length || !matrix) continue;
+    const { minimum, maximum } = geometryBoundingSphere(geometry);
+    let low = matrix[13];
+    let spread = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const scale = matrix[1 + axis * 4];
+      low += Math.min(scale * minimum[axis], scale * maximum[axis]);
+      spread += Math.abs(scale) * (maximum[axis] - minimum[axis]);
+    }
+    bottom = Math.min(bottom, low);
+    top = Math.max(top, low + spread);
+  }
+  const height = top - bottom;
+  return 0.019 - bottom > height * 0.1 ? bottom + height * 0.02 : 0.019;
+}
 function microscopeFloor(visibleParts) {
-  const floor = groundPart(studioFloorHeight(visibleParts));
-  return { ...floor, material: { ...floor.material, color: [...MICROSCOPE_FLOOR_COLOR] } };
+  const height = computeFloorHeight(visibleParts);
+  return {
+    name: 'Studio floor',
+    geometry: {
+      positions: new Float32Array([-100, height, -100, -100, height, 100, 100, height, 100, 100, height, -100]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    },
+    matrix: mat4.create(),
+    material: { color: [...MICROSCOPE_FLOOR_COLOR], metallic: 0, roughness: 1, emission: 0, tag: 'floor' },
+  };
 }
 // The settings panel covers the right 240 px and the title the left 340 px, so the model centres 50 px right of the canvas middle.
 const CENTER_SHIFT_PIXELS = 100;
@@ -93,7 +128,7 @@ const VERTICAL_FIELD_OF_VIEW = Math.PI / 5.5;
 
 function camera() {
   const mobile = canvas.clientWidth <= 700;
-  if (renderer) renderer.projection[8] = mobile || state.exporting ? 0 : -CENTER_SHIFT_PIXELS / canvas.clientWidth;
+  const shiftX = mobile || state.exporting ? 0 : -CENTER_SHIFT_PIXELS / (2 * Math.max(1, canvas.clientWidth));
   const current = orbitController.state();
   const assembledDistance = current.distance * (mobile ? 1.05 : 1);
   const explodedDistance = distanceToFill(EXPLODED_SIZE, { verticalFov: VERTICAL_FIELD_OF_VIEW, aspect: canvas.clientWidth / canvas.clientHeight, fill: EXPLODED_FILL }) * (current.distance / DEFAULT_DISTANCE);
@@ -105,6 +140,8 @@ function camera() {
   return {
     target,
     eye: [target[0] + Math.sin(current.yaw) * Math.cos(elevation) * distance, target[1] + Math.sin(elevation) * distance, target[2] + Math.cos(current.yaw) * Math.cos(elevation) * distance],
+    fov: VERTICAL_FIELD_OF_VIEW * 180 / Math.PI,
+    shift: [shiftX, 0],
     exposure: state.exposure,
     inspection: state.inspection,
     assemblyAmount: state.assembly,
@@ -132,7 +169,7 @@ function draw(time) {
     syncMainOrbit();
   }
   lastTime = time;
-  renderer.render(camera());
+  if (!viewerHandle?.draw(camera())) return;
   cpuTotal += renderer.cpuMilliseconds;
   adaptResolution();
   frameCount++;
@@ -152,20 +189,114 @@ function invalidate() {
   if (!scheduledFrame && renderer && !document.hidden) scheduledFrame = requestAnimationFrame(draw);
 }
 
-function initialize() {
+async function initialize() {
+  const token = ++initializeToken;
+  viewerHandle?.dispose();
+  viewerHandle = null;
+  renderer = null;
   const visibleParts = state.layer === 'all' ? parts : parts.filter((part) => part.assembly?.layer === state.layer);
-  renderer = new CrucibleRenderer(canvas, visibleParts, { hdr: true, samples: Number(renderParameters.get('samples') ?? 4), memoryBudgetMiB: Number(renderParameters.get('memory') ?? 256), pixelRatio: selectedPixelRatio, ground: microscopeFloor(visibleParts), createGpuTimer: isExport ? null : createGpuTimer, shadowBounds: { extent: 6, eye: [-3, 7, 4], target: [0, 1.5, 0] } });
+  const nextHandle = await createViewerRenderer({
+    canvas,
+    parts: visibleParts,
+    rendererOptions: {
+      hdr: true,
+      samples: Number(renderParameters.get('samples') ?? 4),
+      memoryBudgetMiB: Number(renderParameters.get('memory') ?? 256),
+      pixelRatio: selectedPixelRatio,
+      ground: microscopeFloor(visibleParts),
+      createGpuTimer: isExport ? null : createGpuTimer,
+      shadowBounds: { extent: 6, eye: [-3, 7, 4], target: [0, 1.5, 0] },
+    },
+    frame: camera(),
+    feature: 'Object studio viewer',
+    onCanvasChange: nextCanvas => {
+      canvas = nextCanvas;
+      bindCanvas(canvas);
+    },
+    onRebuilt: ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+      if (token !== initializeToken) return;
+      device = nextDevice;
+      renderer = nextRenderer;
+      canvas = nextCanvas;
+      document.querySelector('#parts').textContent = `${visibleParts.length} parts, ${Math.round(renderer.triangles / 1000)}k triangles`;
+      document.querySelector('#calls').textContent = `${renderer.batches.length} geometry draws`;
+      invalidate();
+    },
+    onFailed: error => {
+      if (token === initializeToken) notify(error.message, true);
+    },
+  });
+  if (token !== initializeToken) {
+    nextHandle.dispose();
+    return;
+  }
+  viewerHandle = nextHandle;
+  renderer = nextHandle.renderer;
+  device = nextHandle.device;
+  canvas = nextHandle.canvas;
   document.querySelector('#parts').textContent = `${visibleParts.length} parts, ${Math.round(renderer.triangles / 1000)}k triangles`;
   document.querySelector('#calls').textContent = `${renderer.batches.length} geometry draws`;
   invalidate();
-  window.__studio = { parts, get renderer() { return renderer; }, state, camera, invalidate };
+  window.__studio = { parts, get renderer() { return renderer; }, get device() { return device; }, state, camera, invalidate };
 }
 
 document.querySelector('#assembly').value = String(state.assembly * 100);
 document.querySelector('#assembly-value').textContent = `${state.assembly * 100}%`;
 document.querySelector('#assembly').setAttribute('aria-valuetext', state.assembly === 1 ? 'Fully exploded' : state.assembly === 0 ? 'Assembled' : `${state.assembly * 100}% exploded`);
 
-try { initialize(); } catch (error) { notify(error.message, true); }
+const resizeObserver = new ResizeObserver(() => { renderer?.resize(); invalidate(); });
+
+function bindCanvas(targetCanvas) {
+  canvasController?.abort();
+  detachOrbitControls?.dispose?.();
+  resizeObserver.disconnect();
+  userInteracting = false;
+  const controller = new AbortController();
+  const { signal } = controller;
+  canvasController = controller;
+  targetCanvas.addEventListener('pointerdown', () => { userInteracting = true; }, { signal });
+  for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    targetCanvas.addEventListener(eventName, () => { userInteracting = false; }, { signal });
+  }
+  detachOrbitControls = attachOrbitControls(targetCanvas, orbitController, {
+    keyTarget: targetCanvas,
+    reducedMotion: reducedMotion.matches,
+    onChange: () => {
+      syncMainOrbit();
+      invalidate();
+    },
+  });
+  targetCanvas.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      orbitController.zoomBy(-330);
+      syncMainOrbit();
+      invalidate();
+    } else if (event.key === '-') {
+      event.preventDefault();
+      orbitController.zoomBy(320);
+      syncMainOrbit();
+      invalidate();
+    }
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    cancelAnimationFrame(scheduledFrame);
+    scheduledFrame = 0;
+    viewerHandle?.dispose();
+    viewerHandle = null;
+    renderer = null;
+    notify('Graphics context lost. Waiting for the browser to restore it.', true);
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextrestored', () => {
+    initialize().then(() => notify('Graphics restored.')).catch(error => notify(error.message, true));
+  }, { signal });
+  resizeObserver.observe(targetCanvas);
+}
+
+bindCanvas(canvas);
+try { await initialize(); } catch (error) { notify(error.message, true); }
 
 document.querySelector('#assembly').addEventListener('input', (event) => {
   stopTour();
@@ -237,34 +368,8 @@ reducedMotion.addEventListener('change', event => {
 document.querySelectorAll('[data-layer]').forEach((button) => button.addEventListener('click', () => {
   state.layer = button.dataset.layer;
   document.querySelectorAll('[data-layer]').forEach((control) => control.setAttribute('aria-pressed', String(control === button)));
-  renderer?.dispose();
-  try { initialize(); } catch (error) { notify(error.message, true); }
+  initialize().catch(error => notify(error.message, true));
 }));
-
-canvas.addEventListener('pointerdown', () => { userInteracting = true; });
-for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(eventName, () => { userInteracting = false; });
-attachOrbitControls(canvas, orbitController, {
-  keyTarget: canvas,
-  reducedMotion: reducedMotion.matches,
-  onChange: () => {
-    syncMainOrbit();
-    invalidate();
-  },
-});
-canvas.addEventListener('keydown', (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === '+' || event.key === '=') {
-    event.preventDefault();
-    orbitController.zoomBy(-330);
-    syncMainOrbit();
-    invalidate();
-  } else if (event.key === '-') {
-    event.preventDefault();
-    orbitController.zoomBy(320);
-    syncMainOrbit();
-    invalidate();
-  }
-});
 document.querySelector('#reset').addEventListener('click', () => {
   stopTour();
   orbitController.reset({ immediate: reducedMotion.matches });
@@ -306,16 +411,4 @@ document.querySelector('#export').addEventListener('click', () => {
     notify('GLB exported. Open it in Blender or another glTF viewer.');
   } catch (error) { notify(`Export failed: ${error.message}`, true); }
 });
-new ResizeObserver(() => { renderer?.resize(); invalidate(); }).observe(canvas);
 document.addEventListener('visibilitychange', () => { lastTime = performance.now(); invalidate(); });
-canvas.addEventListener('webglcontextlost', (event) => {
-  event.preventDefault();
-  cancelAnimationFrame(scheduledFrame);
-  scheduledFrame = 0;
-  renderer?.dispose();
-  renderer = null;
-  notify('Graphics context lost. Waiting for the browser to restore it.', true);
-});
-canvas.addEventListener('webglcontextrestored', () => {
-  try { initialize(); notify('Graphics restored.'); } catch (error) { notify(error.message, true); }
-});

@@ -2,14 +2,14 @@ import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './nature-style.css';
 import { vec4 } from 'gl-matrix';
-import { CrucibleRenderer } from './renderer.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 import { createNatureWorld } from './nature.js';
 import { installMeshBlend } from './mesh-blend.js';
 import { attachOrbitControls, createOrbitController } from './site-controls.js';
 import { readQueryNumber } from './query-number.js';
 
 const renderParameters = new URLSearchParams(location.search);
-const canvas = document.querySelector('#viewport');
+let canvas = document.querySelector('#viewport');
 const motionButton = document.querySelector('#motion');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const orbitController = createOrbitController({
@@ -27,8 +27,14 @@ const state = {
   time: 0, azimuth: 0, elevation: 0, distance: 1, target: [0, 0, 0],
   waterRipple: [10000, 0, 10000], rippleTime: -1000,
 };
+const PLAIN_SURFACE_TAGS = new Set(['rock', 'wood', 'metal', 'cloth']);
 let world = createNatureWorld();
-let renderer;
+let viewerHandle = null;
+let renderer = null;
+let device = null;
+let initializeToken = 0;
+let canvasController = null;
+let detachOrbitControls = null;
 let scheduledFrame = 0;
 let lastFrameTime = 0;
 let noticeTimer;
@@ -90,9 +96,21 @@ function environment() {
   };
 }
 
+function framePayload() {
+  return {
+    ...camera(),
+    time: state.time,
+    wind: state.wind,
+    waterRipple: state.waterRipple,
+    rippleTime: state.rippleTime,
+    environment: environment(),
+    effects: { saturation: 1.06, contrast: 1.03, temperature: (1 - state.daylight) * 0.1, vignette: 0.07, bloom: { strength: 0.1, threshold: 1.2, radius: 1.3 } },
+  };
+}
+
 function renderFrame() {
   tuneViewerResolution(renderer, renderParameters.get('export') === '1');
-  renderer?.render({ ...camera(), time: state.time, wind: state.wind, waterRipple: state.waterRipple, rippleTime: state.rippleTime, environment: environment(), effects: { saturation: 1.06, contrast: 1.03, temperature: (1 - state.daylight) * 0.1, vignette: 0.07, bloom: { strength: 0.1, threshold: 1.2, radius: 1.3 } } });
+  viewerHandle?.draw(framePayload());
 }
 
 function stopAnimation() {
@@ -127,17 +145,63 @@ function updateStatistics() {
   document.querySelector('#memory-stat').textContent = `${Math.round(renderer.memoryPlan.estimatedBytes / 1048576)} MB estimated`;
 }
 
-function initializeRenderer() {
+function rendererPartsFor(parts) {
+  return parts.map(part => (PLAIN_SURFACE_TAGS.has(part.material?.tag)
+    ? { ...part, material: { ...part.material, tag: 'surface' } }
+    : part));
+}
+
+async function initializeRenderer() {
+  const token = ++initializeToken;
+  viewerHandle?.dispose();
+  viewerHandle = null;
+  renderer = null;
   // ?softening=0 draws the valley without the seam blend, the flagpole and the flag, to compare frames and frame time.
   const softening = renderParameters.get('softening') !== '0';
-  const parts = softening ? world.parts : world.parts.filter(part => part !== world.flag && part.name !== 'Flagpole').map(({ blend, ...part }) => part);
-  renderer = new CrucibleRenderer(canvas, parts, {
+  const filteredParts = softening ? world.parts : world.parts.filter(part => part !== world.flag && part.name !== 'Flagpole').map(({ blend, ...part }) => part);
+  const parts = rendererPartsFor(filteredParts);
+  const nextHandle = await createViewerRenderer({
+    canvas,
+    parts,
+    rendererOptions: {
       createGpuTimer: renderParameters.get('export') === '1' ? null : createGpuTimer,
-    world: true, ground: false, hdr: true, depth: softening, environment: world.environment,
-    pixelRatio: renderParameters.get('export') === '1' ? 1 : 1.25, memoryBudgetMiB: readQueryNumber(renderParameters, 'memory', 256, { minimum: 1 }),
-    samples: readQueryNumber(renderParameters, 'samples', 4, { minimum: 1, integer: true }),
+      world: true,
+      ground: false,
+      hdr: true,
+      depth: softening,
+      environment: world.environment,
+      pixelRatio: renderParameters.get('export') === '1' ? 1 : 1.25,
+      memoryBudgetMiB: readQueryNumber(renderParameters, 'memory', 256, { minimum: 1 }),
+      samples: readQueryNumber(renderParameters, 'samples', 4, { minimum: 1, integer: true }),
+      ...(softening ? { passes: [installMeshBlend] } : {}),
+    },
+    frame: framePayload(),
+    feature: 'Nature viewer',
+    onCanvasChange: nextCanvas => {
+      canvas = nextCanvas;
+      bindCanvas(canvas);
+    },
+    onRebuilt: ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+      if (token !== initializeToken) return;
+      device = nextDevice;
+      renderer = nextRenderer;
+      canvas = nextCanvas;
+      updateStatistics();
+      renderFrame();
+      invalidate();
+    },
+    onFailed: error => {
+      if (token === initializeToken) notify(error.message, true);
+    },
   });
-  if (softening) installMeshBlend(renderer);
+  if (token !== initializeToken) {
+    nextHandle.dispose();
+    return;
+  }
+  viewerHandle = nextHandle;
+  renderer = nextHandle.renderer;
+  device = nextHandle.device;
+  canvas = nextHandle.canvas;
   updateStatistics();
   renderFrame();
   invalidate();
@@ -184,11 +248,72 @@ world.points.forEach((viewpoint, index) => {
   option.textContent = viewpoint.name;
   document.querySelector('#viewpoint').append(option);
 });
+const resizeObserver = new ResizeObserver(() => {
+  if (!renderer) return;
+  renderer.resize();
+  updateStatistics();
+  invalidate();
+});
+
+function bindCanvas(targetCanvas) {
+  canvasController?.abort();
+  detachOrbitControls?.dispose?.();
+  resizeObserver.disconnect();
+  const controller = new AbortController();
+  const { signal } = controller;
+  canvasController = controller;
+  detachOrbitControls = attachOrbitControls(targetCanvas, orbitController, {
+    keyTarget: targetCanvas,
+    onTap: event => {
+      const position = waterHit(event.clientX, event.clientY);
+      if (position) {
+        state.waterRipple = position;
+        state.rippleTime = state.time;
+        invalidate();
+      }
+    },
+    onChange: () => {
+      syncNatureOrbit();
+      invalidate();
+    },
+  });
+  targetCanvas.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const actions = {
+      '+': () => orbitController.zoomBy(-105),
+      '=': () => orbitController.zoomBy(-105),
+      '-': () => orbitController.zoomBy(95),
+      ' ': () => { motionButton.click(); },
+    };
+    const action = actions[event.key];
+    if (action) {
+      event.preventDefault();
+      action();
+      syncNatureOrbit();
+      invalidate();
+    }
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    stopAnimation();
+    // Release while the context is lost; restored contexts reject stale GPU handles.
+    viewerHandle?.dispose();
+    viewerHandle = null;
+    renderer = null;
+    notify('Graphics paused. Waiting for the browser to restore them.', true);
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextrestored', () => {
+    initializeRenderer().then(() => notify('Graphics restored.')).catch(error => notify(error.message, true));
+  }, { signal });
+  resizeObserver.observe(targetCanvas);
+}
+
+bindCanvas(canvas);
 setViewpoint(0);
 updateMotionButton();
-try { initializeRenderer(); } catch (error) { notify(error.message, true); }
+try { await initializeRenderer(); } catch (error) { notify(error.message, true); }
 
-window.__nature = { get world() { return world; }, get renderer() { return renderer; }, state, camera, environment, renderAt, waterHit };
+window.__nature = { get world() { return world; }, get renderer() { return renderer; }, get device() { return device; }, state, camera, environment, renderAt, waterHit };
 
 document.querySelector('#viewpoint').addEventListener('change', event => {
   setViewpoint(Number(event.target.value));
@@ -215,57 +340,26 @@ motionButton.addEventListener('click', () => {
   updateMotionButton();
   invalidate();
 });
-document.querySelector('#detail').addEventListener('change', event => {
+document.querySelector('#detail').addEventListener('change', async event => {
   stopAnimation();
   const previousDetail = state.detail;
   const previousWorld = world;
   try {
     const nextWorld = createNatureWorld({ detail: event.target.value });
-    renderer?.dispose();
+    viewerHandle?.dispose();
+    viewerHandle = null;
     renderer = null;
     world = nextWorld;
     state.detail = event.target.value;
-    initializeRenderer();
+    await initializeRenderer();
   } catch (error) {
     world = previousWorld;
     state.detail = previousDetail;
     event.target.value = previousDetail;
     if (!renderer) {
-      try { initializeRenderer(); } catch { renderer = null; }
+      try { await initializeRenderer(); } catch { renderer = null; }
     }
     notify(`Scene could not load: ${error.message}`, true);
-  }
-});
-
-attachOrbitControls(canvas, orbitController, {
-  keyTarget: canvas,
-  onTap: event => {
-    const position = waterHit(event.clientX, event.clientY);
-    if (position) {
-      state.waterRipple = position;
-      state.rippleTime = state.time;
-      invalidate();
-    }
-  },
-  onChange: () => {
-    syncNatureOrbit();
-    invalidate();
-  },
-});
-canvas.addEventListener('keydown', event => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const actions = {
-    '+': () => orbitController.zoomBy(-105),
-    '=': () => orbitController.zoomBy(-105),
-    '-': () => orbitController.zoomBy(95),
-    ' ': () => { motionButton.click(); },
-  };
-  const action = actions[event.key];
-  if (action) {
-    event.preventDefault();
-    action();
-    syncNatureOrbit();
-    invalidate();
   }
 });
 
@@ -291,13 +385,6 @@ document.querySelector('#save-image').addEventListener('click', event => {
   }
 });
 
-const resizeObserver = new ResizeObserver(() => {
-  if (!renderer) return;
-  renderer.resize();
-  updateStatistics();
-  invalidate();
-});
-resizeObserver.observe(canvas);
 document.addEventListener('visibilitychange', () => {
   stopAnimation();
   if (!document.hidden) invalidate();
@@ -309,30 +396,14 @@ reducedMotion.addEventListener('change', event => {
     invalidate();
   }
 });
-canvas.addEventListener('webglcontextlost', event => {
-  event.preventDefault();
-  stopAnimation();
-  // Release while the context is lost; restored contexts reject stale GPU handles.
-  renderer?.dispose();
-  renderer = null;
-  notify('Graphics paused. Waiting for the browser to restore them.', true);
-});
-canvas.addEventListener('webglcontextrestored', () => {
-  try {
-    initializeRenderer();
-    notify('Graphics restored.');
-  } catch (error) { notify(error.message, true); }
-});
 window.addEventListener('pagehide', () => {
   stopAnimation();
   resizeObserver.disconnect();
-  renderer?.dispose();
+  viewerHandle?.dispose();
+  viewerHandle = null;
   renderer = null;
 });
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
-  try {
-    initializeRenderer();
-    resizeObserver.observe(canvas);
-  } catch (error) { notify(error.message, true); }
+  initializeRenderer().then(() => resizeObserver.observe(canvas)).catch(error => notify(error.message, true));
 });
