@@ -322,7 +322,9 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend/add, a
   assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, alphaMode: 'screen' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { depth: true }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { transparent: true }).supported, true);
-  assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([opaquePart], { hdr: true, depth: true, environment: { volumeFog: { density: 0.02 } } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([opaquePart], { hdr: false, environment: { volumeFog: { density: 0.02 } } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([opaquePart], { passes: [() => {}] }).supported, false);
   const panel = { position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 };
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { areaLights: [panel] } }).supported, true);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { areaLights: [{ ...panel, castShadow: true }] } }).supported, true);

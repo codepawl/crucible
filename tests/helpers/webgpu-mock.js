@@ -130,6 +130,7 @@ export function createMockWebGpuEnvironment({ features = [], timestampPairs = []
             setViewport(x, y, width, height, minDepth, maxDepth) {
               passRecord.viewports.push({ x, y, width, height, minDepth, maxDepth });
             },
+            setScissorRect() {},
             draw(vertexCount) {
               passRecord.drawCalls += 1;
               passRecord.drawRecords.push({ kind: 'draw', vertexCount });

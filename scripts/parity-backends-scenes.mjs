@@ -1378,6 +1378,231 @@ const PATCHED_SCENES = Object.freeze([
     },
     patch: () => ({}),
   },
+  // Global volume fog with sun shafts, point/spot light scattering and glow (#4363).
+  {
+    name: 'volume-fog-basic',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = {
+        ...recipe.environment,
+        lightDirection: [-2.4, 2.2, -2.5],
+        pointLights: [{ position: [-1.1, 1.35, 0.3], color: [1.0, 0.62, 0.25], intensity: 4.5, radius: 0.25, range: 6 }],
+        spotLights: [{ position: [1.3, 2.3, 0.4], direction: [-0.48, -0.86, -0.16], color: [0.45, 0.78, 1.0], intensity: 6.5, angle: 0.42, penumbra: 0.3, range: 7 }],
+      };
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { depth: true },
+      frame: { time: 1.5 },
+      environment: {
+        volumeFog: {
+          density: 0.14,
+          minimum: [-6, 0, -6],
+          maximum: [6, 5, 6],
+          color: [0.85, 0.88, 0.94],
+          ambient: [0.05, 0.06, 0.08],
+          steps: 24,
+          anisotropy: 0.55,
+          noiseAmount: 0.45,
+          noiseScale: 0.65,
+          heightFalloff: 3.2,
+          glow: 0.8,
+        },
+      },
+    }),
+  },
+  // Volume fog with 2D height/flow field, detail octaves/warp/contrast, multi-scatter, surface transmittance and 3D fogSkyVisibility (#4363).
+  {
+    name: 'volume-fog-detail-field',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.environment = { ...recipe.environment, lightDirection: [-2.5, 2.6, -1.8] };
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { depth: true },
+      frame: { time: 2.2 },
+      fogSkyVisibility: true,
+      fogField: true,
+      environment: {
+        volumeFog: {
+          density: 0.18,
+          minimum: [-5, 0, -5],
+          maximum: [5, 4.5, 5],
+          color: [0.88, 0.84, 0.78],
+          ambient: [0.04, 0.045, 0.055],
+          steps: 24,
+          anisotropy: 0.5,
+          noiseAmount: 0.6,
+          noiseScale: 0.55,
+          profile: 'smoothstep',
+          profileSoftness: 0.25,
+          flowStrength: 0.6,
+          flowPeriod: 4,
+          detailOctaves: 3,
+          detailAmount: 0.65,
+          warp: 0.45,
+          contrast: 1.35,
+          scatterOctaves: 3,
+          multiScatter: 0.55,
+          multiExtinction: 0.5,
+          multiAnisotropy: 0.5,
+          keyTransmittance: 0.8,
+          surfaceTransmittance: 0.7,
+          beamRadius: 0.35,
+        },
+      },
+    }),
+  },
+  // Overlapping box and sphere local volumes with fractal noise, emission ramp, scattering, surface shadow + emission mask and background blur (#4363).
+  {
+    name: 'local-volumes-shapes',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.materials[0].emission = 2.2;
+      recipe.materials[0].emissiveColor = [1.0, 0.45, 0.12];
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { depth: true },
+      environment: {
+        localVolumes: [
+          {
+            shape: 'box',
+            center: [-0.45, 0.95, 0.25],
+            size: [1.8, 1.4, 1.4],
+            falloff: 0.45,
+            density: 0.9,
+            absorption: [0.85, 0.88, 0.92],
+            scatter: 0.75,
+            noiseAmount: 0.55,
+            noiseScale: 1.8,
+            noiseOctaves: 3,
+            castShadow: true,
+            shadowDetail: true,
+            blur: 0.65,
+            steps: 20,
+          },
+          {
+            shape: 'sphere',
+            center: [0.45, 1.05, 0.1],
+            radius: 0.85,
+            falloff: 0.55,
+            density: 0.8,
+            absorption: [0.7, 0.75, 0.85],
+            emissionStrength: 0.9,
+            emissionRamp: { source: 'density', range: [0.05, 1], stops: [[0.8, 0.18, 0.04], [1.0, 0.75, 0.25]] },
+            scatter: 0.5,
+            noiseAmount: 0.4,
+            noiseScale: 2.2,
+            steps: 18,
+          },
+        ],
+      },
+    }),
+  },
+  // 3D grid local volume with blackbody fire, fire point light (lightsScene), pre-bloom composite, grid detail and velocity motion blur (#4363).
+  {
+    name: 'local-volumes-grid-fire',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.effects = { exposure: 1.05, bloom: { strength: 0.35, threshold: 0.9, radius: 1.4 } };
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { depth: true },
+      volumeGridId: 'parity-fire-grid',
+      environment: {
+        volumeShutter: 0.08,
+        localVolumes: [
+          {
+            shape: 'grid',
+            grid: 'parity-fire-grid',
+            center: [0.0, 1.05, 0.15],
+            size: [1.6, 1.8, 1.6],
+            density: 1.6,
+            absorption: [0.9, 0.92, 0.95],
+            emission: [0.9, 0.35, 0.05],
+            emissionStrength: 1.2,
+            temperatureScale: 2800,
+            blackbodyIntensity: 0.85,
+            scatter: 0.65,
+            castShadow: true,
+            lightsScene: true,
+            noiseAmount: 0.35,
+            noiseScale: 3.0,
+            steps: 28,
+          },
+        ],
+      },
+    }),
+  },
+  // Procedural 3D cloud bank with field sun disc and cloud light depths (#4363).
+  {
+    name: 'local-volumes-cloud',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.camera = { ...recipe.camera, eye: [0, 1.1, 4.4], target: [0, 2.2, -2.0] };
+      recipe.environment = { ...recipe.environment, lightDirection: [0.2, 0.45, -0.88] };
+      return recipe;
+    },
+    patch: () => ({
+      rendererOptions: { depth: true },
+      environment: {
+        localVolumes: [
+          {
+            shape: 'grid',
+            cloud: { layout: 'field', seed: 7, coverage: 0.62, resolution: 32 },
+            center: [0, 2.6, -2.5],
+            size: [9, 3, 9],
+            density: 0.7,
+            absorption: [0.92, 0.94, 0.98],
+            scatter: 0.95,
+            scatterOctaves: 3,
+            anisotropy: 0.65,
+            noiseAmount: 0.4,
+            noiseScale: 1.2,
+            steps: 24,
+          },
+        ],
+      },
+    }),
+  },
+  // Closed mesh local volume (fit: 'mesh') using the non-convex cradle shell (#4363).
+  {
+    name: 'local-volumes-mesh',
+    recipe: () => plainPbrScene(),
+    patch: () => ({
+      rendererOptions: { depth: true },
+      partFields: [{ names: ['cradle'], fields: { shadowOnly: true, castShadow: false } }],
+      environment: {
+        localVolumes: [
+          {
+            shape: 'mesh',
+            part: 'cradle',
+            fit: 'mesh',
+            density: 1.4,
+            absorption: [0.35, 0.75, 0.95],
+            emission: [0.18, 0.65, 1.0],
+            emissionStrength: 0.9,
+          },
+        ],
+      },
+    }),
+  },
+  // Volumetric explosion post step after tone mapping (#4363).
+  {
+    name: 'volume-explosion',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      recipe.camera = { ...recipe.camera, eye: [0, 10, 34], target: [0, 11, 0], fov: 45 };
+      recipe.effects = { exposure: 1.0, vignette: 0.14, bloom: { strength: 0 } };
+      return recipe;
+    },
+    patch: () => ({
+      frame: { time: 1.2, volumeExplosion: true, explosionProgress: 0.72 },
+    }),
+  },
   {
     name: 'pass-line-art-darken-hatch',
     recipe: () => {

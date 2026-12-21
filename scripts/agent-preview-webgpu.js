@@ -28,7 +28,7 @@ async function openRuntime() {
     const deviceModule = await import('../src/webgpu-device.js');
     const session = await deviceModule.acquireWebGpuDevice({ purpose: 'The preview WebGPU renderer', fallbackHint: 'The preview draws on WebGL2.' });
     if (session.summary.software) return { unavailable: `the WebGPU adapter is a software renderer (${session.gpu})` };
-    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, crowdFeedbackModule, meshBlend, pixelGrid, lineArt] = await Promise.all([
+    const [glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, meshBlend, pixelGrid, lineArt] = await Promise.all([
       import('../src/glaze-backend-webgpu.js'),
       import('../src/glaze-webgpu-support.js'),
       import('../src/glaze-webgpu-cascades.js'),
@@ -37,13 +37,14 @@ async function openRuntime() {
       import('../src/glaze-webgpu-water.js'),
       import('../src/glaze-webgpu-water-reflection.js'),
       import('../src/glaze-webgpu-splat.js'),
+      import('../src/glaze-webgpu-volume-fog.js'),
       import('../src/flush-crowd-feedback.js'),
       import('../src/glaze-webgpu-mesh-blend.js'),
       import('../src/glaze-webgpu-pixel-grid.js'),
       import('../src/glaze-webgpu-line-art.js'),
     ]);
     const passModules = { meshBlend, pixelGrid, lineArt };
-    const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, crowdFeedbackModule, passModules, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
+    const opened = { session, glaze, support, cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, passModules, PreviewRenderer: previewRendererClass(glaze.WebGPUGlazeRenderer) };
     // A lost device ends this runtime: the next scene opens a new one, and a renderer on the old device reports itself lost.
     deviceModule.onWebGpuDeviceLost(() => {
       if (runtime === opened) runtime = null;
@@ -107,7 +108,7 @@ export function webGpuMaterialMapKey(parts, viewTransform) {
 }
 
 // The preview builds synchronously on a shared device, bypassing WebGPUGlazeRenderer.create.
-export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, crowdFeedbackModule, passModules }) {
+export function webGpuPreviewModules(parts, options, { cascades, probes, glassModule, waterModule, waterReflectionModule, splatModule, volumeFogModule, crowdFeedbackModule, passModules }) {
   return {
     cascadeModule: options.shadowCascades ? cascades : null,
     probeModule: parts.some(part => part.material?.environmentProbe) ? probes : null,
@@ -116,6 +117,7 @@ export function webGpuPreviewModules(parts, options, { cascades, probes, glassMo
     ...(parts.some(part => part.material?.layers) && splatModule ? { splatModule } : {}),
     ...(parts.some(part => Boolean(part?.crowd)) && crowdFeedbackModule ? { crowdFeedbackModule } : {}),
     ...(glassModule ? { glassModule } : {}),
+    ...(volumeFogModule ? { volumeFogModule } : {}),
     ...(passModules ? { passModules } : {}),
   };
 }

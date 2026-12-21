@@ -237,7 +237,12 @@ test('materials, parts and environments outside the allowlist are refused', () =
   }
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, material: { ...plainPart.material, tag: 'glitter' } }]).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...plainPart, crowd: {} }]).supported, false);
-  assert.equal(supportsWebGpuGlazeScene([plainPart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, depth: true, environment: { volumeFog: { density: 0.02 } } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: true, depth: true, environment: { localVolumes: [{ shape: 'box', center: [0, 1, 0], size: [2, 2, 2], density: 0.5 }] } }).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { volumeFog: { density: 0.02 } } }).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([plainPart], { hdr: false, environment: { localVolumes: [{ shape: 'box', center: [0, 1, 0], size: [2, 2, 2], density: 0.5 }] } }).supported, false);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], volumeExplosion: true, explosionProgress: 0.5 }, { hdr: true }).supported, true);
+  assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], volumeExplosion: true, explosionProgress: 0.5 }, { hdr: false }).supported, false);
   assert.equal(supportsWebGpuGlazeScene('nope').supported, false);
   assert.equal(supportsWebGpuGlazeFrame({ eye: [0, 1, 3], liquid: { thickness: 0.8, ior: 1.33 } }).supported, true);
 });
