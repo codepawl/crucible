@@ -475,14 +475,15 @@ export class WebGpuRenderPasses {
     const waterVariant = batch.water?.variant ?? 0;
     const wetness = renderer.lighting.wetness > 0;
     // Lit passes need texture UVs and emissiveMap slot bound for `uv`, `aovMap` and `transmissionMap` even on untextured batches.
-    const hasBaseMap = passKind === 'lit' ? true : batch.hasBaseMap;
+    const hasBaseMap = passKind === 'lit' || Boolean(batch.snippet?.hasMaterialHook) ? true : batch.hasBaseMap;
     const reversed = Boolean(renderer.reversedDepth);
     const retro = batch.retro ?? 0;
     const canopy = batch.canopy ?? 0;
-    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}`;
+    const snippetKey = batch.snippet?.shaderKey ?? '';
+    const key = `${passKind}:${colorFormat}:${batch.frontFace}:${batch.cullMode}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}:${snippetKey}`;
     if (this.passPipelines.has(key)) return { key, pipeline: this.passPipelines.get(key), hasBaseMap };
 
-    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}`;
+    const moduleKey = `${passKind}:${batch.deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}:${batch.hasHeight ? 1 : 0}:${batch.hasDetail ? 1 : 0}:${batch.hasLightMap ? 1 : 0}:${batch.hasTangents ? 1 : 0}:${batch.hasVertexColors ? 1 : 0}:${batch.groundVisibility ? 1 : 0}:${batch.wear ? 1 : 0}:${waterVariant}:${wetness ? 1 : 0}:${batch.groundDetail ? 1 : 0}:${reversed ? 1 : 0}:${retro}:${canopy}:${snippetKey}`;
     let shaderModule = this.passModules.get(moduleKey);
     if (!shaderModule) {
       shaderModule = this.device.createShaderModule({
@@ -508,6 +509,7 @@ export class WebGpuRenderPasses {
           reversedDepth: reversed,
           retro,
           canopy,
+          snippet: batch.snippet?.shaderParts ?? null,
           water: waterVariant > 0 ? renderer.waterModule.waterShaderParts({ surface: waterVariant === 2, cascaded: Boolean(renderer.cascadeShader) }) : null,
           pass: passShaderParts(passKind),
         }),

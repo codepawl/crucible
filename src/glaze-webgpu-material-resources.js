@@ -18,6 +18,7 @@ import {
   layerMapEntries,
 } from './glaze-webgpu-layers.js';
 import { surfaceCoverKeyOf } from './glaze-webgpu-surface-cover.js';
+import { materialSnippetBatchKey } from './glaze-webgpu-snippet-support.js';
 import {
   getOrCreateIrradianceMaterialLayout,
   irradianceGridBindEntries,
@@ -31,7 +32,7 @@ export function materialBatchKey(material, idFor) {
   const descriptors = materialMapDescriptors(material);
   const baseKey = `${[...descriptors, material?.detailNormalMap].map(idFor).join(':')}:${idFor(heightMapOf(material))}:${idFor(lightMapOf(material))}:${packMaterialParameters(material).join(',')}`;
   const splatKey = material?.layers ? `${idFor(material.layers)}:${idFor(material.splat)}:${JSON.stringify(material.splat ?? {})}` : '';
-  return `${baseKey}:${idFor(material?.wear)}:${surfaceCoverKeyOf(material)}:${layerBatchKey(material, idFor)}:${splatKey}:${idFor(material?.irradianceGrid)}`;
+  return `${baseKey}:${idFor(material?.wear)}:${surfaceCoverKeyOf(material)}:${layerBatchKey(material, idFor)}:${splatKey}:${idFor(material?.irradianceGrid)}:${materialSnippetBatchKey(material)}`;
 }
 
 /** The map scales and flags, then the height and light blocks of the same uniform buffer. */
@@ -143,7 +144,7 @@ export function materialBinding(renderer, material, uploadMap, uniformUsage) {
   }
   const layerFlags = layerFeatureFlags(material);
   const layerEntries = layerMapEntries(material);
-  const needsBaseMapStream = hasMaterialMaps(material) || layerEntries.length > 0 || layerFlags.anisotropy || layerFlags.emissionMask;
+  const needsBaseMapStream = hasMaterialMaps(material) || layerEntries.length > 0 || layerFlags.anisotropy || layerFlags.emissionMask || Boolean(material?.snippet);
   if (!hasMaterialMaps(material) && layerEntries.length === 0) {
     const glassBindGroup = usesGlassMaps
       ? renderer.defaultGlassMaps ??= glassMaps(renderer, Array(MATERIAL_MAP_COUNT).fill(null), renderer.defaultMaterialParameters)

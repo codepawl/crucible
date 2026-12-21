@@ -1,13 +1,8 @@
 import { mat4 } from 'gl-matrix';
-import { CrucibleRenderer } from './renderer.js';
 import { fitPerspectiveDistance } from './camera.js';
 import { createOrbitController, attachOrbitControls } from './orbit-controller.js';
 import { loadViewTransformForRendererOptions } from './view-transform-loading.js';
 import { createLightingSetupMap } from './lighting-setups.js';
-import { loadGltf } from './gltf.js';
-import { createAgentScene } from './agent-scene.js';
-import { loadAllAgentSceneModules } from './agent-scene-modules.js';
-import { agentEnvironmentMap } from './agent-look.js';
 import { CRUCIBLE_MARK_LAYERS, CRUCIBLE_MARK_VIEW_BOX } from './site-brand-mark.js';
 
 export const SHOWCASE_THEMES = Object.freeze({
@@ -166,7 +161,7 @@ export function createCadGridFloor(options = {}) {
       metallic: 0,
       roughness: 0.95,
       emission: 0,
-      tag: 'standard',
+      tag: 'surface',
       alphaMode: 'blend',
       doubleSided: false,
       map: {
@@ -498,6 +493,7 @@ async function resolveShowcaseInput(options) {
     };
   }
   if (options.modelUrl) {
+    const { loadGltf } = await import('./gltf.js');
     const asset = await loadGltf(options.modelUrl, {
       maxBytes: 64 * 1024 * 1024,
       maxTexturePixels: 16_777_216,
@@ -510,6 +506,11 @@ async function resolveShowcaseInput(options) {
     };
   }
   if (options.recipe) {
+    const [{ createAgentScene }, { loadAllAgentSceneModules }, { agentEnvironmentMap }] = await Promise.all([
+      import('./agent-scene.js'),
+      import('./agent-scene-modules.js'),
+      import('./agent-look.js'),
+    ]);
     await loadAllAgentSceneModules();
     const handle = createAgentScene(options.recipe);
     const frame = handle.frame();
@@ -538,6 +539,8 @@ export async function createShowcaseViewer(options = {}) {
     floorHeight,
     pixelRatio = Math.min(globalThis.devicePixelRatio || 1, 2),
     samples = 4,
+    backend,
+    viewerModules,
   } = options;
 
   if (!container) throw new TypeError('createShowcaseViewer requires a DOM container element.');
@@ -546,7 +549,11 @@ export async function createShowcaseViewer(options = {}) {
 
   let currentTheme = resolveTheme(initialTheme);
   let activeView = initialView;
+  let viewerHandle = null;
   let renderer = null;
+  let device = null;
+  let buildToken = 0;
+  let detachControls = null;
   let scheduledFrame = 0;
   let lastTimestamp = 0;
   let renderingFrame = false;
@@ -557,7 +564,7 @@ export async function createShowcaseViewer(options = {}) {
   shell.setAttribute('aria-label', `${title} 3D showcase`);
   applyThemeTokens(shell, currentTheme);
 
-  const canvas = doc.createElement('canvas');
+  let canvas = doc.createElement('canvas');
   canvas.className = 'cs-canvas';
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', `${title} interactive 3D viewport`);
@@ -625,7 +632,16 @@ export async function createShowcaseViewer(options = {}) {
 
     await loadViewTransformForRendererOptions({ viewTransform: 'agx' });
 
-    function buildSceneRenderer() {
+    const { createViewerRenderer } = await import('./viewer-renderer.js');
+
+    function frameEffectsFor(activeLighting) {
+      const { viewTransform: ignoredViewTransform, ...rest } = activeLighting.effects ?? {};
+      void ignoredViewTransform;
+      return rest;
+    }
+
+    async function buildSceneRenderer() {
+      const token = ++buildToken;
       lighting = createShowcaseLighting({ theme: currentTheme.id });
       const resolvedEnvironment = loaded.environment
         ? { ...lighting.environment, ...loaded.environment, map: loaded.environment.map ?? lighting.map, fogDensity: 0 }
@@ -633,29 +649,69 @@ export async function createShowcaseViewer(options = {}) {
       floorPart = showGrid ? createCadGridFloor({ radius: floorRadius, height: baseHeight, theme: currentTheme.id }) : null;
       const renderParts = floorPart ? [...subjectParts, floorPart] : [...subjectParts];
       const maxExtent = Math.max(radius * 2.4, floorRadius * 0.45);
-      renderer?.dispose();
-      renderer = new CrucibleRenderer(canvas, renderParts, {
-        ground: false,
-        hdr: true,
-        compactColor: false,
-        world: false,
-        transparent: true,
-        viewTransform: 'agx',
-        samples,
-        pixelRatio,
-        environment: resolvedEnvironment,
-        shadowBounds: {
-          target: [...target],
-          eye: [target[0] - maxExtent, target[1] + maxExtent * 2.1, target[2] + maxExtent],
-          extent: maxExtent * 1.3,
-          near: maxExtent * 0.01,
-          far: maxExtent * 8,
+      viewerHandle?.dispose();
+      viewerHandle = null;
+      renderer = null;
+      const initialPose = orbitController.step(0);
+      const nextHandle = await createViewerRenderer({
+        canvas,
+        parts: renderParts,
+        rendererOptions: {
+          ground: false,
+          hdr: true,
+          compactColor: false,
+          world: false,
+          transparent: true,
+          viewTransform: 'agx',
+          samples,
+          pixelRatio,
+          environment: resolvedEnvironment,
+          shadowBounds: {
+            target: [...target],
+            eye: [target[0] - maxExtent, target[1] + maxExtent * 2.1, target[2] + maxExtent],
+            extent: maxExtent * 1.3,
+            near: maxExtent * 0.01,
+            far: maxExtent * 8,
+          },
+        },
+        frame: {
+          eye: initialPose.eye,
+          target: initialPose.target,
+          exposure: lighting.exposure,
+          effects: frameEffectsFor(lighting),
+        },
+        backend,
+        feature: 'Showcase viewer',
+        ...(viewerModules ? { modules: viewerModules } : {}),
+        onCanvasChange: nextCanvas => {
+          canvas = nextCanvas;
+          bindCanvas(canvas);
+        },
+        onRebuilt: ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+          if (disposed || token !== buildToken) return;
+          device = nextDevice;
+          renderer = nextRenderer;
+          canvas = nextCanvas;
+          requestDraw();
+        },
+        onFailed: error => {
+          if (disposed || token !== buildToken) return;
+          status.textContent = `Could not load showcase: ${error.message}`;
+          status.hidden = false;
         },
       });
+      if (disposed || token !== buildToken) {
+        nextHandle.dispose();
+        return;
+      }
+      viewerHandle = nextHandle;
+      renderer = nextHandle.renderer;
+      device = nextHandle.device;
+      canvas = nextHandle.canvas;
     }
 
     function renderFrame(deltaSeconds = 0.016) {
-      if (!renderer || disposed) return false;
+      if (!renderer || !viewerHandle || disposed) return false;
       const pose = orbitController.step(deltaSeconds);
       renderingFrame = true;
       let animationActive = false;
@@ -664,11 +720,11 @@ export async function createShowcaseViewer(options = {}) {
       } finally {
         renderingFrame = false;
       }
-      renderer.render({
+      viewerHandle.draw({
         eye: pose.eye,
         target: pose.target,
         exposure: lighting.exposure,
-        effects: lighting.effects,
+        effects: frameEffectsFor(lighting),
       });
       return pose.active || animationActive;
     }
@@ -803,11 +859,11 @@ export async function createShowcaseViewer(options = {}) {
       requestDraw();
     }
 
-    function setTheme(themeName) {
+    async function setTheme(themeName) {
       currentTheme = resolveTheme(themeName);
       applyThemeTokens(shell, currentTheme);
       themeButton.querySelector('.cs-theme-label').textContent = currentTheme.label;
-      buildSceneRenderer();
+      await buildSceneRenderer();
       onThemeChange?.(currentTheme.id, viewer);
       requestDraw();
     }
@@ -820,16 +876,10 @@ export async function createShowcaseViewer(options = {}) {
     }
 
     themeButton.addEventListener('click', () => {
-      setTheme(currentTheme.id === 'prototype' ? 'studio' : 'prototype');
-    });
-
-    const detachControls = attachOrbitControls(canvas, orbitController, {
-      keyTarget: canvas,
-      onInteract: kind => {
-        if (kind === 'reset') markActiveView(initialView);
-        else markActiveView(null);
-      },
-      onChange: () => requestDraw(),
+      setTheme(currentTheme.id === 'prototype' ? 'studio' : 'prototype').catch(error => {
+        status.textContent = `Could not load showcase: ${error.message}`;
+        status.hidden = false;
+      });
     });
 
     const resizeObserver = typeof ResizeObserver === 'function'
@@ -844,7 +894,22 @@ export async function createShowcaseViewer(options = {}) {
           requestDraw();
         })
       : null;
-    resizeObserver?.observe(canvas);
+
+    function bindCanvas(targetCanvas) {
+      detachControls?.dispose?.();
+      resizeObserver?.disconnect();
+      detachControls = attachOrbitControls(targetCanvas, orbitController, {
+        keyTarget: targetCanvas,
+        onInteract: kind => {
+          if (kind === 'reset') markActiveView(initialView);
+          else markActiveView(null);
+        },
+        onChange: () => requestDraw(),
+      });
+      resizeObserver?.observe(targetCanvas);
+    }
+
+    bindCanvas(canvas);
 
     function dispose() {
       if (disposed) return;
@@ -853,17 +918,19 @@ export async function createShowcaseViewer(options = {}) {
       doc.removeEventListener?.('visibilitychange', onVisibilityChange);
       visibilityObserver?.disconnect();
       resizeObserver?.disconnect();
-      detachControls.dispose();
-      renderer?.dispose();
+      detachControls?.dispose?.();
+      viewerHandle?.dispose();
       loaded.dispose();
+      viewerHandle = null;
       renderer = null;
     }
 
     const viewer = {
-      canvas,
+      get canvas() { return canvas; },
       shell,
       orbitController,
       get renderer() { return renderer; },
+      get device() { return device; },
       getState: () => ({
         theme: currentTheme.id,
         view: activeView,
@@ -878,7 +945,7 @@ export async function createShowcaseViewer(options = {}) {
       dispose,
     };
 
-    buildSceneRenderer();
+    await buildSceneRenderer();
     status.hidden = true;
     renderFrame(0);
     requestDraw();

@@ -1955,6 +1955,97 @@ const PATCHED_SCENES = Object.freeze([
       environment: { resolveCoplanar: 'accurate' },
     }),
   },
+  // Material snippets on WebGPU (#4363): materialHook, animated 5-arg time, snippetMask + discard (shadows & IDs), and waterHook.
+  {
+    name: 'snippet-material-hook',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+      ceramic.doubleSided = true;
+      ceramic.snippet = {
+        fragment: `void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition) {
+  float stripes = fract(worldPosition.x * frequency + worldPosition.y * 2.0);
+  if (stripes < holeWidth && worldPosition.y > 0.35) discard;
+  float band = floor(clamp(stripes, 0.0, 0.999) * float(bands)) / float(bands);
+  color = mix(color * tintA, tintB, band);
+}`,
+        uniforms: { frequency: 3.5, holeWidth: 0.28, bands: { type: 'int', value: 4 }, tintA: [1, 0.72, 0.38], tintB: [0.18, 0.62, 0.95] },
+      };
+      recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'snippet-material-time',
+    recipe: () => {
+      const recipe = plainPbrScene();
+      const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+      const walnut = recipe.materials.find(material => material.id === 'walnut');
+      ceramic.doubleSided = true;
+      ceramic.snippet = {
+        fragment: `void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition, float seconds) {
+  float wave = 0.5 + 0.5 * sin(worldPosition.x * 7.0 + seconds * speed);
+  color = mix(color * 0.4, accent, wave);
+}`,
+        uniforms: { speed: 2.2, accent: [0.95, 0.42, 0.22] },
+      };
+      walnut.snippet = {
+        fragment: `void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition, float seconds) {
+  float pulse = 0.6 + 0.4 * cos(worldPosition.z * 5.0 - seconds * 3.0);
+  color *= vec3(pulse, 0.85, 1.0 - 0.3 * pulse);
+}`,
+      };
+      recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+      return recipe;
+    },
+    patch: () => ({ frame: { time: 1.4 } }),
+  },
+  {
+    name: 'snippet-mask-discard',
+    recipe: () => {
+      const recipe = patternScene();
+      const ceramic = recipe.materials.find(material => material.id === 'ceramic');
+      const graphite = recipe.materials.find(material => material.id === 'graphite');
+      ceramic.pattern = structuredClone(graphite.pattern);
+      ceramic.doubleSided = true;
+      ceramic.alphaMode = 'mask';
+      ceramic.alphaCutoff = 0.5;
+      ceramic.snippet = {
+        mask: 'map',
+        fragment: `void materialHook(inout vec3 color, inout float alpha, vec2 uv, vec3 worldPosition) {
+  float maskValue = texture(snippetMask, uv * 2.0).r;
+  float stripe = fract(worldPosition.x * 3.0 + maskValue * 0.65);
+  if (stripe < discardCutoff) discard;
+  alpha = smoothstep(discardCutoff, discardCutoff + 0.35, stripe);
+  color = mix(color, edgeTint, 1.0 - alpha);
+}`,
+        uniforms: { discardCutoff: 0.35, edgeTint: [1, 0.82, 0.28] },
+      };
+      recipe.camera = { ...recipe.camera, eye: [1.7, 1.15, 2.2], target: [0.1, 0.3, -0.05] };
+      return recipe;
+    },
+    patch: () => ({}),
+  },
+  {
+    name: 'snippet-water-hook',
+    recipe: () => {
+      const recipe = waterScene();
+      const water = recipe.materials.find(material => material.id === 'water');
+      water.snippet = {
+        fragment: `void waterHook(inout vec3 color, WaterInputs water) {
+  float band = floor(clamp(water.lit, 0.0, 0.999) * 4.0) / 3.0;
+  float fresnelRim = pow(1.0 - max(dot(water.normal, water.view), 0.0), 3.0);
+  vec3 stylized = mix(deep, shallow, band) + vec3(0.18, 0.32, 0.42) * fresnelRim;
+  color = mix(color, stylized, blendAmount);
+  if (water.foam > 0.45) color = mix(color, vec3(1.0, 0.98, 0.92), 0.65);
+}`,
+        uniforms: { deep: [0.02, 0.14, 0.34], shallow: [0.14, 0.58, 0.72], blendAmount: 0.75 },
+      };
+      return recipe;
+    },
+    patch: () => ({ frame: { time: WATER_TIME } }),
+  },
 ]);
 
 // Vertex colours (#4490): the lamp look scene, whose floor sweep darkens round the lamp base through a vertex_color edit. Its screen space

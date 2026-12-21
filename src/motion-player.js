@@ -1,14 +1,14 @@
 import { tuneViewerResolution, createGpuTimer } from './viewer-resolution.js';
 import './site-chrome.js';
 import './motion-style.css';
-import { CrucibleRenderer } from './renderer.js';
+import { createViewerRenderer } from './viewer-renderer.js';
 import { createMotionScene, MOTION_DURATION } from './motion.js';
 import { EFFECT_PRESETS } from './effects.js';
 import { readWholeNumberOption } from './query-number-option.js';
 
 const query = new URLSearchParams(location.search);
 const exporting = query.get('export') === '1';
-const canvas = document.querySelector('#motion-canvas');
+let canvas = document.querySelector('#motion-canvas');
 const stage = document.querySelector('.motion-stage');
 const slider = document.querySelector('#motion-time');
 const playButton = document.querySelector('#motion-play');
@@ -19,8 +19,18 @@ const syncDrawerOpen = () => { if (extraDrawer) extraDrawer.open = !compactDrawe
 syncDrawerOpen();
 compactDrawerMedia.addEventListener?.('change', syncDrawerOpen);
 const scene = createMotionScene();
+// Plain PBR descriptive labels use the standard surface shader on both backends.
+for (const part of scene.parts) {
+  if (part.material?.tag === 'mechanism' || part.material?.tag === 'light') {
+    part.material.tag = 'surface';
+  }
+}
 const state = { time: 0, playing: false, aspect: ['landscape', 'portrait', 'square'].includes(query.get('aspect')) ? query.get('aspect') : 'landscape' };
-let renderer;
+let viewerHandle = null;
+let renderer = null;
+let device = null;
+let initializeToken = 0;
+let canvasController = null;
 let scheduledFrame = 0;
 let playbackOrigin = 0;
 
@@ -44,12 +54,21 @@ function showError(error) {
   window.__motionError = error.message;
 }
 
+function framePayloadFor(sampledFrame) {
+  const look = document.querySelector('#motion-look').value;
+  return {
+    ...sampledFrame.camera,
+    time: sampledFrame.time,
+    exposure: sampledFrame.exposure,
+    effects: look === 'cinematic' ? sampledFrame.effects : EFFECT_PRESETS[look],
+  };
+}
+
 function renderAt(time) {
   const frame = scene.sample(time, state.aspect);
   renderer.updateParts(scene.parts, { shadows: true });
-  const look = document.querySelector('#motion-look').value;
   tuneViewerResolution(renderer, exporting);
-  renderer.render({ ...frame.camera, time: frame.time, exposure: frame.exposure, effects: look === 'cinematic' ? frame.effects : EFFECT_PRESETS[look] });
+  viewerHandle.draw(framePayloadFor(frame));
   state.time = frame.time;
   slider.value = String(state.time);
   slider.setAttribute('aria-valuetext', `${state.time.toFixed(1)} of ${MOTION_DURATION} seconds`);
@@ -82,12 +101,48 @@ function advance(timestamp) {
   } catch (error) { showError(error); }
 }
 
-function initializeRenderer() {
-  renderer = new CrucibleRenderer(canvas, scene.parts, {
+async function initializeRenderer() {
+  const token = ++initializeToken;
+  viewerHandle?.dispose();
+  viewerHandle = null;
+  renderer = null;
+  const initialSample = scene.sample(state.time, state.aspect);
+  const nextHandle = await createViewerRenderer({
+    canvas,
+    parts: scene.parts,
+    rendererOptions: {
       createGpuTimer: exporting ? null : createGpuTimer,
-    ground: false, hdr: true, pixelRatio: exporting ? 1 : 1.25,
-    samples: option('samples', 4, 1, 8), memoryBudgetMiB: option('memory', 256, 32, 1024),
+      ground: false,
+      hdr: true,
+      pixelRatio: exporting ? 1 : 1.25,
+      samples: option('samples', 4, 1, 8),
+      memoryBudgetMiB: option('memory', 256, 32, 1024),
+    },
+    frame: framePayloadFor(initialSample),
+    feature: 'Motion viewer',
+    onCanvasChange: nextCanvas => {
+      canvas = nextCanvas;
+      bindCanvas(canvas);
+    },
+    onRebuilt: ({ device: nextDevice, renderer: nextRenderer, canvas: nextCanvas }) => {
+      if (token !== initializeToken) return;
+      device = nextDevice;
+      renderer = nextRenderer;
+      canvas = nextCanvas;
+      renderAt(state.time);
+    },
+    onFailed: error => {
+      if (token === initializeToken) showError(error);
+    },
   });
+  if (token !== initializeToken) {
+    nextHandle.dispose();
+    return;
+  }
+  viewerHandle = nextHandle;
+  renderer = nextHandle.renderer;
+  device = nextHandle.device;
+  canvas = nextHandle.canvas;
   renderAt(state.time);
 }
 
@@ -123,55 +178,68 @@ document.querySelector('#motion-aspect').addEventListener('change', event => {
     renderAt(state.time);
   }
 });
-canvas.addEventListener('keydown', event => {
-  if (!renderer) return;
-  if (event.code === 'Space') {
-    event.preventDefault();
-    setPlaying(!state.playing);
-  } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-    event.preventDefault();
-    setPlaying(false);
-    const time = event.key === 'Home' ? 0 : event.key === 'End' ? MOTION_DURATION : state.time + (event.key === 'ArrowRight' ? 0.25 : -0.25);
-    renderAt(time);
-  }
-});
 const resizeObserver = new ResizeObserver(() => {
   if (!renderer) return;
   renderer.resize();
   renderAt(state.time);
 });
-resizeObserver.observe(canvas);
+
+function bindCanvas(targetCanvas) {
+  canvasController?.abort();
+  resizeObserver.disconnect();
+  const controller = new AbortController();
+  const { signal } = controller;
+  canvasController = controller;
+  targetCanvas.addEventListener('keydown', event => {
+    if (!renderer) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      setPlaying(!state.playing);
+    } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      setPlaying(false);
+      const time = event.key === 'Home' ? 0 : event.key === 'End' ? MOTION_DURATION : state.time + (event.key === 'ArrowRight' ? 0.25 : -0.25);
+      renderAt(time);
+    }
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    setPlaying(false);
+    viewerHandle?.dispose();
+    viewerHandle = null;
+    renderer = null;
+  }, { signal });
+  targetCanvas.addEventListener('webglcontextrestored', () => {
+    initializeRenderer().catch(showError);
+  }, { signal });
+  resizeObserver.observe(targetCanvas);
+}
+
+bindCanvas(canvas);
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPlaying(false); });
 reducedMotion.addEventListener('change', event => { if (event.matches) setPlaying(false); });
-canvas.addEventListener('webglcontextlost', event => {
-  event.preventDefault();
-  setPlaying(false);
-  renderer?.dispose();
-  renderer = null;
-});
-canvas.addEventListener('webglcontextrestored', () => {
-  try { initializeRenderer(); } catch (error) { showError(error); }
-});
 window.addEventListener('pagehide', () => {
   setPlaying(false);
   resizeObserver.disconnect();
-  renderer?.dispose();
+  viewerHandle?.dispose();
+  viewerHandle = null;
   renderer = null;
 });
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
-  try { initializeRenderer(); resizeObserver.observe(canvas); } catch (error) { showError(error); }
+  initializeRenderer().then(() => resizeObserver.observe(canvas)).catch(showError);
 });
 window.__scene = {
   get renderer() { return renderer; },
+  get device() { return device; },
   duration: MOTION_DURATION,
   parts: scene.parts,
   state,
   renderAt: time => { setPlaying(false); return renderAt(time); },
   pause: () => setPlaying(false),
 };
-window.__motion = { scene, state, get renderer() { return renderer; }, renderAt };
+window.__motion = { scene, state, get renderer() { return renderer; }, get device() { return device; }, renderAt };
 try {
-  initializeRenderer();
+  await initializeRenderer();
   if (!exporting && !reducedMotion.matches) setPlaying(true);
 } catch (error) { showError(error); }
