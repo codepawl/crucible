@@ -1,0 +1,5 @@
+- entry:glaze-webgpu: Adds WebGPU 3D irradiance grid upload, signed float16 packing, WGSL sampling, and cofactor crowd compute normals.
+- entry:glaze-webgpu+lazy: Includes lazy WebGL2 transform-feedback crowd capture for custom GLSL crowd shaders without a depth mode.
+- entry:crucible-scene+lazy: Grows by the WebGPU irradiance grid and crowd modules pulled through glaze-webgpu.
+- entry:showcase+lazy: Grows by the WebGPU irradiance grid and crowd modules pulled through glaze-webgpu.
+- scene:agent-scene+lazy: Includes the WebGPU irradiance grid and crowd modules pulled through glaze-webgpu.
