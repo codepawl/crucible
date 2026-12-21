@@ -391,3 +391,25 @@ test('agent preview no longer unconditionally pins postPasses to WebGL2', () => 
     postPasses: [{ name: 'tint', fragment: 'vec4 userPass(vec2 uv) { return texture(sceneColor, uv); }' }],
   }, {}), null);
 });
+
+test('untranslatable user passes fail closed with snippet line numbers and missing passModules.userPass throws clearly', () => {
+  const badPass = normalizeUserPasses([{
+    name: 'bad-syntax',
+    fragment: 'vec4 userPass(vec2 uv) {\n  vec3 x = switch;\n  return vec4(x, 1.0);\n}',
+  }])[0];
+  const built = buildWebGpuUserPassWgsl(badPass);
+  assert.equal(built.ok, false);
+  assert.match(webGpuUserPassesRefusal([badPass]), /user pass "bad-syntax" requires WebGL2/);
+
+  const { backend } = createMockGpu();
+  const renderer = new WebGPUGlazeRenderer(backend, [samplePart], { hdr: true, ground: false, passes: [installUserPasses] }, { passModules });
+  renderer.userPasses.set([badPass]);
+  assert.throws(() => renderer.render({ eye: [0, 1, 4], target: [0, 0, 0] }), /Post pass "bad-syntax" failed to translate to WGSL/);
+  renderer.dispose();
+
+  const noModule = createMockGpu();
+  assert.throws(
+    () => new WebGPUGlazeRenderer(noModule.backend, [samplePart], { hdr: true, ground: false, passes: [installUserPasses] }, { passModules: {} }),
+    /installUserPasses needs the user pass module/,
+  );
+});

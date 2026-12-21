@@ -66,8 +66,15 @@ fn u67_texelOf(uv: vec2<f32>, size: vec2<i32>) -> vec2<i32> {
   return clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - vec2<i32>(1));
 }
 
+fn u67_sampleDepth(uv: vec2<f32>) -> vec4<f32> {
+  let dims = vec2<i32>(textureDimensions(u67_sceneDepth));
+  let coord = clamp(vec2<i32>(floor(uv * vec2<f32>(dims))), vec2<i32>(0), dims - vec2<i32>(1));
+  let value = textureLoad(u67_sceneDepth, vec2<i32>(coord.x, dims.y - 1 - coord.y), 0).r;
+  return vec4<f32>(value, 0.0, 0.0, 1.0);
+}
+
 fn u67_depthAt(uv: vec2<f32>) -> f32 {
-  return u67_sample2D(u67_sceneDepth, u67_nearestSampler, uv).r;
+  return u67_sampleDepth(uv).r;
 }
 
 fn u67_worldPointAt(uv: vec2<f32>) -> vec3<f32> {
@@ -399,7 +406,14 @@ export function buildWebGpuUserPassWgsl(pass) {
 
   const samplers = {
     sceneColor: samplerSpec('u67_sceneColor', 'u67_sceneColorSampler'),
-    sceneDepth: samplerSpec('u67_sceneDepth', 'u67_nearestSampler'),
+    sceneDepth: {
+      texture: 'u67_sceneDepth',
+      useSampleLevel: true,
+      sampleFn: uv => `u67_sampleDepth(${uv})`,
+      sampleLodFn: uv => `u67_sampleDepth(${uv})`,
+      fetchFn: coord => `u67_texelFetch2D(u67_sceneDepth, ${coord})`,
+      sizeFn: () => 'vec2<i32>(textureDimensions(u67_sceneDepth))',
+    },
     sceneObjectIds: samplerSpec('u67_sceneObjectIds', 'u67_nearestSampler'),
   };
   for (const need of capturedNeeds) {
