@@ -9,6 +9,8 @@ import { layerPlan } from './glaze-webgpu-layer-plan.js';
 import { drawIndexedGeometry } from './glaze-webgpu-draw.js';
 import { glassBatchOpacity } from './glaze-webgpu-glass.js';
 import { createWebGpuOpaqueShader } from './glaze-webgpu-shaders.js';
+import { frameKindFor } from './glaze-webgpu-post-targets.js';
+import { puddleShaderParts } from './glaze-webgpu-puddles.js';
 import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
 
 function volume(batch) {
@@ -31,12 +33,19 @@ function layerInputs(batch) {
   };
 }
 
-function layerSource(renderer, batch, block, rows, compact) {
+function layerSource(renderer, batch, block, rows, compact, frameKind) {
   const multisample = renderer.samples > 1;
   const reversed = Boolean(renderer.reversedDepth);
+  const wetnessShader = frameKind.puddles
+    ? puddleShaderParts({ hasMask: frameKind.puddleMask, hasWaterReflection: frameKind.waterReflect })
+    : (renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null);
+  const waterMirror = frameKind.waterReflect
+    ? renderer.waterReflectionModule.waterMirrorShaderParts({ waterReflect: true, mirrorClip: false, lightShading: renderer.shading === 'light' })
+    : null;
   const source = createWebGpuOpaqueShader({
     ...layerInputs(batch), viewTransform: renderer.viewTransform, lightShading: renderer.shading === 'light', detail: batch.glass ? false : batch.hasDetail,
-    wetness: renderer.lighting.wetness > 0 ? WEBGPU_WETNESS_SHADER : null,
+    wetness: wetnessShader,
+    waterMirror,
     cascades: renderer.cascadeShader, height: batch.glass ? null : (batch.hasHeight ? renderer.heightShader : null),
     compositeMode: batch.compositeMode, clip: renderer.clip.enabled, reversedDepth: reversed, retro: batch.retro, hair: batch.hair,
     water: batch.water ? renderer.waterModule.waterShaderParts({ surface: batch.water.surface, cascaded: Boolean(renderer.cascadeShader) }) : null,
@@ -109,7 +118,7 @@ function layerBlend(batch) {
   return { color: factor, alpha: factor };
 }
 
-function pipelineSet(renderer, batch, block, rows, compact, queued) {
+function pipelineSet(renderer, batch, block, rows, compact, queued, frameKind) {
   const { device, layouts, samples } = renderer;
   const visibility = gpuShaderStageFlags().FRAGMENT;
   const entries = batch.glass ? [
@@ -129,13 +138,18 @@ function pipelineSet(renderer, batch, block, rows, compact, queued) {
   } else entries.push({ binding: 3, visibility, texture: { sampleType: 'depth', multisampled: samples > 1 } });
   if (queued) entries.push({ binding: 9, visibility, buffer: { type: 'read-only-storage' } });
   const group = device.createBindGroupLayout({ entries });
+  const frameLayout = frameKind.kind === 'pmask'
+    ? layouts.puddleMaskFrameLayout
+    : frameKind.kind === 'wmir'
+      ? layouts.waterMirrorFrameLayout
+      : layouts.frameBindGroupLayout;
   const layout = device.createPipelineLayout({ bindGroupLayouts: [
-    layouts.frameBindGroupLayout, batch.water ? layouts.waterInstanceBindGroupLayout : layouts.instanceBindGroupLayout,
+    frameLayout, batch.water ? layouts.waterInstanceBindGroupLayout : layouts.instanceBindGroupLayout,
     batch.glass ? layouts.glassMaterialBindGroupLayout : (batch.litMaterialLayout ?? layouts.materialBindGroupLayout), group,
   ] });
-  const code = layerSource(renderer, batch, block, rows, compact);
+  const code = layerSource(renderer, batch, block, rows, compact, frameKind);
   const module = device.createShaderModule({ label: 'glaze-depth-layers', code: queued ? renderer.glassModule.queuedGlass(code) : code });
-  const buffers = litVertexLayouts({ ...layerInputs(batch), waterVariant: batch.waterVariant });
+  const buffers = litVertexLayouts({ ...layerInputs(batch), waterVariant: batch.water?.variant ?? 0 });
   const reversed = Boolean(renderer.reversedDepth);
   const nearer = reversed ? 'greater' : 'less';
   const farther = reversed ? 'less' : 'greater';
@@ -227,8 +241,10 @@ export class WebGpuDepthLayers {
   prepare(batch, glass, encoder) {
     const renderer = this.renderer;
     batch = poseLayer(this, encoder, batch);
-    const key = (batch.groundDetail ? 'ground:' : '') + (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + (glassCovering(batch) ? 'cover:' : '') + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
-    if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued));
+    const frameKind = frameKindFor(renderer, batch, false);
+    const frameTag = `${frameKind.kind}:${frameKind.puddles ? 1 : 0}:${frameKind.waterReflect ? 1 : 0}:`;
+    const key = frameTag + (batch.groundDetail ? 'ground:' : '') + (renderer.lighting.wetness > 0 ? 'wet' : '') + (this.queued ? 'wave' : '') + (this.compact ? 'ray' : 'screen') + (this.rows ? this.width + 'x' + this.rows : '') + ':' + (this.block?.capacity ?? 0) + ':' + (glassCovering(batch) ? 'cover:' : '') + batch.blendPipelineKey + ':' + (batch.throughGlass ? 'light' : volume(batch) ? 'volume' : batch.glass ? 'glass' : batch.alphaMode);
+    if (!this.pipelines.has(key)) this.pipelines.set(key, pipelineSet(renderer, batch, this.block, this.rows, this.compact, this.queued, frameKind));
     const pipelines = this.pipelines.get(key);
     const resources = [];
     if (batch.glass) {

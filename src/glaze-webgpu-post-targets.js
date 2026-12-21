@@ -54,7 +54,7 @@ function loadDepthReadbackModule() {
   return depthReadbackModulePromise;
 }
 
-function frameKindFor(renderer, batch, mirror) {
+export function frameKindFor(renderer, batch, mirror) {
   if (batch.glass || batch.inLiquidPass) return { puddles: false, puddleMask: false, waterReflect: false, kind: 'base' };
   const waterVariant = batch.water?.variant ?? 0;
   const wet = renderer.lighting.wetness > 0;

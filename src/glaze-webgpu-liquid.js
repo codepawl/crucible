@@ -231,6 +231,15 @@ function liquidBodyWgsl({ hasBaseMap = false, lightMap = false, vertexColors = f
     : 'let clip = frame.viewProjection * vec4<f32>(point, 1.0);';
   const depthFromNdc = reversedDepth ? 'ndc.z' : 'ndc.z * 0.5 + 0.5';
   const behindOp = reversedDepth ? '<' : '>';
+  const foregroundTest = reversedDepth
+    ? 'storedDepth > nearestDepth + tolerance'
+    : 'storedDepth < nearestDepth - tolerance';
+  const nearestDepthExpr = reversedDepth
+    ? 'max(previousDepth, currentDepth)'
+    : 'min(previousDepth, currentDepth)';
+  const toleranceExpr = reversedDepth
+    ? 'max(abs(previousDepth - currentDepth) * 2.0, nearestDepth * 0.04)'
+    : 'max(abs(previousDepth - currentDepth) * 2.0, (1.0 - nearestDepth) * 0.04)';
   const mrSampleLine = hasBaseMap
     ? `  let metallicRoughnessSample = textureSample(metallicRoughnessMap, metallicRoughnessSampler, ${lightMap ? 'select(input.textureUv, input.lightUv, liquid.foamShape.z > 1.5)' : 'input.textureUv'});\n`
     : '';
@@ -374,10 +383,11 @@ fn liquidDepthTexel(uv: vec2<f32>, size: vec2<u32>) -> vec2<i32> {
 }
 
 // targetKind: -1 = solidDepth, 0 = nearest back face layer, 1 = farthest back face layer.
+// Returns (uv xy, 1 if behind / 0 otherwise, stored depth; w < -0.5 means off-screen).
 fn liquidMarchIsBehind(point: vec3<f32>, targetKind: i32) -> vec4<f32> {
   let projected = liquidProjectPoint(point);
   if (projected.w < 0.5) {
-    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    return vec4<f32>(0.0, 0.0, 0.0, -1.0);
   }
   var stored = 0.0;
   if (targetKind < 0) {
@@ -388,37 +398,66 @@ fn liquidMarchIsBehind(point: vec3<f32>, targetKind: i32) -> vec4<f32> {
     stored = textureLoad(glassBackExits, pixel, targetKind, 0).w;
   }
   let behind = projected.z ${behindOp} stored;
-  return vec4<f32>(projected.xy, select(0.0, 1.0, behind), 1.0);
+  return vec4<f32>(projected.xy, select(0.0, 1.0, behind), stored);
+}
+
+fn liquidForegroundOccluder(previousDepth: f32, currentDepth: f32, storedDepth: f32) -> bool {
+  let nearestDepth = ${nearestDepthExpr};
+  let tolerance = ${toleranceExpr};
+  return ${foregroundTest};
 }
 
 // Returns (hit uv xy, 1 for hit / 0.5 for miss / 0 off-screen, travelled distance).
 fn liquidMarchDepth(origin: vec3<f32>, direction: vec3<f32>, maximumDistance: f32, targetKind: i32) -> vec4<f32> {
   var previousDistance = 0.0;
+  let originProjected = liquidProjectPoint(origin);
+  var hasPrevious = originProjected.w > 0.5;
+  var previousDepth = originProjected.z;
   var lastOnScreen = vec4<f32>(0.0);
   for (var stepIndex = 1; stepIndex <= ${MARCH_STEPS}; stepIndex += 1) {
     let fraction = f32(stepIndex) / ${MARCH_STEPS}.0;
     let rayDistance = maximumDistance * fraction * fraction;
-    let probe = liquidMarchIsBehind(origin + direction * rayDistance, targetKind);
-    if (probe.w < 0.5) {
+    let sampleWorld = origin + direction * rayDistance;
+    let sampleProjected = liquidProjectPoint(sampleWorld);
+    if (sampleProjected.w < 0.5) {
       return lastOnScreen;
     }
+    let probe = liquidMarchIsBehind(sampleWorld, targetKind);
     if (probe.z > 0.5) {
+      if (targetKind < 0 && hasPrevious && liquidForegroundOccluder(previousDepth, sampleProjected.z, probe.w)) {
+        previousDistance = rayDistance;
+        previousDepth = sampleProjected.z;
+        continue;
+      }
       var nearDistance = previousDistance;
       var farDistance = rayDistance;
       var hitUv = probe.xy;
+      var hitDepth = sampleProjected.z;
+      var hitStored = probe.w;
       for (var refine = 0; refine < ${REFINE_STEPS}; refine += 1) {
         let middleDistance = (nearDistance + farDistance) * 0.5;
-        let middle = liquidMarchIsBehind(origin + direction * middleDistance, targetKind);
+        let middleWorld = origin + direction * middleDistance;
+        let middleProjected = liquidProjectPoint(middleWorld);
+        let middle = liquidMarchIsBehind(middleWorld, targetKind);
         if (middle.z > 0.5) {
           farDistance = middleDistance;
           hitUv = middle.xy;
+          hitDepth = middleProjected.z;
+          hitStored = middle.w;
         } else {
           nearDistance = middleDistance;
         }
       }
+      if (targetKind < 0 && hasPrevious && liquidForegroundOccluder(previousDepth, hitDepth, hitStored)) {
+        previousDistance = rayDistance;
+        previousDepth = sampleProjected.z;
+        continue;
+      }
       return vec4<f32>(hitUv, 1.0, farDistance);
     }
     previousDistance = rayDistance;
+    previousDepth = sampleProjected.z;
+    hasPrevious = true;
     lastOnScreen = vec4<f32>(probe.xy, 0.5, rayDistance);
   }
   return lastOnScreen;

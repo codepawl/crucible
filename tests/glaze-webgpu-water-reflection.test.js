@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 import { createWebGpuOpaqueShader } from '../src/glaze-webgpu-shaders.js';
 import {
@@ -324,4 +325,14 @@ test('WebGpuWaterScene configures opaque resolve and blended continuation for MS
   assert.equal(singlePass.passDesc.colorAttachments[0].loadOp, 'load');
   assert.equal(singlePass.passDesc.depthStencilAttachment.depthStoreOp, 'store');
   singleScene.dispose();
+});
+
+test('depth layers match water vertex streams and extended frame layouts, and glass exits bind the base frame group (#4645)', () => {
+  const depthLayers = readFileSync(new URL('../src/glaze-webgpu-depth-layers.js', import.meta.url), 'utf8');
+  assert.match(depthLayers, /waterVariant:\s*batch\.water\?\.variant \?\? 0/);
+  assert.match(depthLayers, /frameKindFor\(renderer,\s*batch,\s*false\)/);
+  assert.match(depthLayers, /layouts\.puddleMaskFrameLayout/);
+  assert.match(depthLayers, /layouts\.waterMirrorFrameLayout/);
+  const refraction = readFileSync(new URL('../src/glaze-webgpu-refraction.js', import.meta.url), 'utf8');
+  assert.match(refraction, /batch\.probeData \? renderer\.probeFrameBindGroups\.get\(batch\.probeData\) : renderer\.frameBindGroup/);
 });

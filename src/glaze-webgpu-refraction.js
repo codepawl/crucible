@@ -29,36 +29,68 @@ fn projectRay(point: vec3<f32>) -> vec3<f32> {
   return clip.xyz / clip.w * vec3<f32>(0.5, -0.5, 0.5) + vec3<f32>(0.5);
 }
 
-fn rayBehind(uvz: vec3<f32>, slice: i32) -> bool {
-  let pixel = vec2<i32>(uvz.xy * vec2<f32>(textureDimensions(solidDepth)));
-  if (slice < 0) { return uvz.z > textureLoad(solidDepth, pixel, 0); }
-  return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;
+fn sampleDepth(uv: vec2<f32>, slice: i32) -> f32 {
+  let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(solidDepth)));
+  if (slice < 0) { return textureLoad(solidDepth, pixel, 0); }
+  return textureLoad(glassExits, pixel, slice, 0).w;
+}
+
+fn foregroundOccluder(previousDepth: f32, currentDepth: f32, storedDepth: f32) -> bool {
+  let nearestDepth = min(previousDepth, currentDepth);
+  let tolerance = max(abs(previousDepth - currentDepth) * 2.0, (1.0 - nearestDepth) * 0.04);
+  return storedDepth < nearestDepth - tolerance;
 }
 
 // Same quadratic spacing and bisection as marchDepthTexture in glass-depth-march.js.
+// Skip foreground occluders when marching solidDepth (slice < 0) so objects in front
+// of the refracted ray never hijack the background lookup.
 // Return uv, hit status (0 off screen, 0.5 miss, 1 hit), and travelled distance.
 fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, slice: i32) -> vec4<f32> {
   var last = vec4<f32>(0.0);
+  var previousDistance = 0.0;
+  let originPoint = projectRay(origin);
+  var hasPrevious = originPoint.z >= 0.0;
+  var previousDepth = originPoint.z;
   for (var i = 1; i <= ${MARCH_STEPS}; i++) {
     let t = f32(i) / ${MARCH_STEPS}.0;
     var end = reach * t * t;
     let point = projectRay(origin + direction * end);
     if (any(point.xy < vec2<f32>(0.0)) || any(point.xy >= vec2<f32>(1.0))) { break; }
-    if (rayBehind(point, slice)) {
-      var start = last.w;
+    let stored = sampleDepth(point.xy, slice);
+    let behind = point.z > stored;
+    if (behind) {
+      if (slice < 0 && hasPrevious && foregroundOccluder(previousDepth, point.z, stored)) {
+        previousDistance = end;
+        previousDepth = point.z;
+        continue;
+      }
+      var start = previousDistance;
       var hit = point.xy;
+      var hitDepth = point.z;
+      var hitStored = stored;
       for (var j = 0; j < ${REFINE_STEPS}; j++) {
         let mid = (start + end) * 0.5;
         let samplePoint = projectRay(origin + direction * mid);
-        if (rayBehind(samplePoint, slice)) {
+        let midStored = sampleDepth(samplePoint.xy, slice);
+        if (samplePoint.z > midStored) {
           end = mid;
           hit = samplePoint.xy;
+          hitDepth = samplePoint.z;
+          hitStored = midStored;
         } else {
           start = mid;
         }
       }
+      if (slice < 0 && hasPrevious && foregroundOccluder(previousDepth, hitDepth, hitStored)) {
+        previousDistance = end;
+        previousDepth = point.z;
+        continue;
+      }
       return vec4<f32>(hit, 1.0, end);
     }
+    previousDistance = end;
+    previousDepth = point.z;
+    hasPrevious = true;
     last = vec4<f32>(point.xy, 0.5, end);
   }
   return last;
@@ -133,7 +165,7 @@ function texturedGlass(source, secondUv) {
 // back-face image per instance. The same BVH serves secondary rays.
 function compactOptics(source) {
   return source.replace(/@group\(3\) @binding\(5\).*;/, '')
-    .replace('return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;', 'return false;')
+    .replace('return textureLoad(glassExits, pixel, slice, 0).w;', 'return 1.0;')
     .replace(/  let back = march[\s\S]*?  \/\/ A missing exit/, `  let sphere = rayTree[3];
   var origin = position;
   var direction = vec3<f32>(0.0);
@@ -172,8 +204,21 @@ function reversedOptics(source) {
   return source
     .replace('let clip = frame.viewProjection * vec4<f32>(point, 1.0);', 'let clip = frame.viewProjection * vec4<f32>(point - frame.eyeAndExposure.xyz, 1.0);')
     .replace('return clip.xyz / clip.w * vec3<f32>(0.5, -0.5, 0.5) + vec3<f32>(0.5);', 'return vec3<f32>(clip.x / clip.w * 0.5 + 0.5, clip.y / clip.w * -0.5 + 0.5, clip.z / clip.w);')
-    .replace('return uvz.z > textureLoad(solidDepth, pixel, 0);', 'return uvz.z < textureLoad(solidDepth, pixel, 0);')
-    .replace('return uvz.z > textureLoad(glassExits, pixel, slice, 0).w;', 'return uvz.z < textureLoad(glassExits, pixel, slice, 0).w;')
+    .replace('let behind = point.z > stored;', 'let behind = point.z < stored;')
+    .replace('if (samplePoint.z > midStored) {', 'if (samplePoint.z < midStored) {')
+    .replace(
+      `fn foregroundOccluder(previousDepth: f32, currentDepth: f32, storedDepth: f32) -> bool {
+  let nearestDepth = min(previousDepth, currentDepth);
+  let tolerance = max(abs(previousDepth - currentDepth) * 2.0, (1.0 - nearestDepth) * 0.04);
+  return storedDepth < nearestDepth - tolerance;
+}`,
+      `fn foregroundOccluder(previousDepth: f32, currentDepth: f32, storedDepth: f32) -> bool {
+  let nearestDepth = max(previousDepth, currentDepth);
+  let tolerance = max(abs(previousDepth - currentDepth) * 2.0, nearestDepth * 0.04);
+  return storedDepth > nearestDepth + tolerance;
+}`,
+    )
+    .replace('return 1.0;', 'return 0.0;')
     .replace('textureLoad(glassExits, vec2<i32>(input.clipPosition.xy), slice, 0).w < 1.0', 'textureLoad(glassExits, vec2<i32>(input.clipPosition.xy), slice, 0).w > 0.0');
 }
 
@@ -226,7 +271,7 @@ export class WebGpuGlassExits {
         depthStencilAttachment: { view: this.depthView, depthLoadOp: 'clear', depthClearValue: reversed ? 0 : 1, depthStoreOp: 'discard' },
       });
       pass.setPipeline(pipeline);
-      pass.setBindGroup(0, renderer.frameBindGroupFor(batch));
+      pass.setBindGroup(0, batch.probeData ? renderer.probeFrameBindGroups.get(batch.probeData) : renderer.frameBindGroup);
       pass.setBindGroup(1, batch.identityInstanceBindGroup);
       pass.setBindGroup(2, batch.materialBindGroup);
       drawIndexedGeometry(pass, batch, 1, index, litVertexStreams(batch));

@@ -1116,7 +1116,7 @@ function initializeRenderer(scene, options, pin = null) {
 function initializeWebGpuRenderer(scene, options) {
   if (canvasContext && canvasContext !== 'webgpu') resetCanvas();
   canvasContext = 'webgpu';
-  const renderer = installRenderPasses(createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), viewTransform: scene.environment.viewTransform }));
+  const renderer = installRenderPasses(createWebGpuPreviewRenderer(canvas, drawnSceneParts(scene), { ...sceneRendererOptions(scene, options), depth: true, viewTransform: scene.environment.viewTransform }));
   if (agentSceneModuleLoaded('waterReflection')) {
     agentSceneModule('waterReflection').attachWetMirror(renderer, scene.parts);
   }
