@@ -36,7 +36,7 @@ npm ls crucible
 
 ```text
 my-scene@0.0.0
-`-- crucible@npm:@codepawlhq/crucible@0.32.0
+`-- crucible@npm:@codepawlhq/crucible@0.32.1
 ```
 
 Your version can be newer. The [changelog](/changelog.html) lists what each version adds.
@@ -74,7 +74,7 @@ The npm package holds one self-contained module, `build/crucible.standalone.js`.
 ```html
 <canvas id="view" width="640" height="400"></canvas>
 <script type="module">
-  import { CrucibleRenderer, box } from 'https://cdn.jsdelivr.net/npm/@codepawlhq/crucible@0.32.0/build/crucible.standalone.js';
+  import { CrucibleRenderer, box } from 'https://cdn.jsdelivr.net/npm/@codepawlhq/crucible@0.32.1/build/crucible.standalone.js';
 
   const parts = [{
     name: 'Cube',

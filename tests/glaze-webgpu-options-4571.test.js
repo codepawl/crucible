@@ -164,5 +164,7 @@ test('camera-relative reversed-Z matrix and reversed depth shaders match WebGL2 
   assert.match(createWebGpuMotionBlurShader({ multisampled: true, reversedDepth: true }), /1\.0 - nearest/);
   assert.match(createWebGpuObjectIdShader({ reversedDepth: true }), /eyeAndExposure/);
   assert.match(gatherDepth(8, true), /0x3f800001u - bitcast<u32>\(z\)/);
-  assert.match(refractiveShader(GLASS_WGSL, true, false, false, false, false, true), /uvz\.z < textureLoad\(solidDepth/);
+  const reversedRefraction = refractiveShader(GLASS_WGSL, true, false, false, false, false, true);
+  assert.match(reversedRefraction, /point\.z < stored/);
+  assert.match(reversedRefraction, /storedDepth > nearestDepth \+ tolerance/);
 });

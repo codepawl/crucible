@@ -202,3 +202,45 @@ test('the exit direction does not jump where the sphere chord meets the slab cho
   const hardSwitchGap = Math.hypot(...exitFor(1).direction.map((value, axis) => value - exitFor(1.5).direction[axis]));
   assert.ok(hardSwitchGap > 0.02, 'the sphere and slab exits still differ well away from the band, so the blend is not a no-op');
 });
+
+for (const reversed of [false, true]) {
+  const label = reversed ? 'reversed' : 'standard';
+  test(`refractedScreenPosition skips a foreground occluder sitting in front of the ray (${label} depth)`, () => {
+    const mapping = depthMapping(reversed);
+    const project = point => {
+      const x = projection[0] * point[0] + projection[8] * point[2];
+      const y = projection[5] * point[1] + projection[9] * point[2];
+      const z = projection[10] * point[2] + projection[14];
+      const w = -point[2];
+      if (w <= 0) return null;
+      const clipDepth = reversed ? (w - z) / 2 : z;
+      return { x: x / w * 0.5 + 0.5, y: y / w * 0.5 + 0.5, depth: clipDepth / w * mapping.scale + mapping.bias };
+    };
+    const occluderDepth = project([0, 0, -2]).depth;
+    const wallDepth = project([0, 0, -6]).depth;
+    const sceneDepth = (x, y) => (x > 0.38 && x < 0.48 && y > 0.35 && y < 0.65 ? occluderDepth : wallDepth);
+    // Ray starts at z = -3 behind the z = -2 occluder, crosses behind it, and hits the real z = -6 wall on the right.
+    const hit = marchSceneDepth({
+      origin: [-0.8, 0, -3],
+      direction: unit([0.65, 0, -1]),
+      maximumDistance: 8,
+      project,
+      sceneDepth,
+      reversed,
+      rejectForeground: true,
+    });
+    assert.ok(hit?.hit, 'the ray skips the foreground occluder and hits the real wall');
+    assert.ok(hit.distance > 3.2, `expected hit at wall (~3.57 m), got ${hit.distance}`);
+    // Verify the ray did not falsely stop on the foreground occluder at the same scene if we check the occluder pixel itself.
+    const rawHit = marchSceneDepth({
+      origin: [-0.8, 0, -3],
+      direction: unit([0.65, 0, -1]),
+      maximumDistance: 8,
+      project,
+      sceneDepth,
+      reversed,
+      rejectForeground: false,
+    });
+    assert.ok(rawHit.distance < 1.0, `without foreground rejection, march stops immediately on occluder (${rawHit.distance})`);
+  });
+}

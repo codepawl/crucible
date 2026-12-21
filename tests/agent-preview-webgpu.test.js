@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { previewHarness } from './support/preview-harness.mjs';
 import { webGpuMaterialMapKey, webGpuPreviewModules } from '../scripts/agent-preview-webgpu.js';
 import * as probes from '../src/glaze-webgpu-probes.js';
@@ -48,4 +49,13 @@ test('an added, replaced or removed probe rebuilds preview bindings even if the 
   assert.notEqual(webGpuMaterialMapKey(parts), active);
   delete material.environmentProbe;
   assert.equal(webGpuMaterialMapKey(parts), before);
+});
+
+test('preview WebGPU wrapper does not shadow writable capabilities with a getter and enables depth (#4644)', () => {
+  const wrapper = readFileSync(new URL('../scripts/agent-preview-webgpu.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(wrapper, /\bget\s+capabilities\s*\(/);
+  const browser = readFileSync(new URL('../scripts/agent-preview-browser.js', import.meta.url), 'utf8');
+  const match = browser.match(/function initializeWebGpuRenderer[\s\S]*?createWebGpuPreviewRenderer\(([\s\S]*?)\)\);/);
+  assert.ok(match, 'expected initializeWebGpuRenderer to call createWebGpuPreviewRenderer');
+  assert.match(match[1], /\bdepth:\s*true\b/);
 });

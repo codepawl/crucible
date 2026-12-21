@@ -160,10 +160,6 @@ function previewRendererClass(WebGPUGlazeRenderer) {
       this.memoryPlan = null;
     }
 
-    get capabilities() {
-      return { samples: this.samples, hdr: this.hdr };
-    }
-
     // With no size, the canvas takes the page's size of it through the same memory plan as the WebGL2 renderer's resize(), so
     // both renderers draw a look at the same size and a budget too small for it fails with the same message.
     resize(width, height) {

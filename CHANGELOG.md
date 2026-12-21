@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.1
+
+### Fixes
+- Fixed MCP WebGPU preview initialization by removing the read-only `capabilities` getter in `scripts/agent-preview-webgpu.js` and passing `depth: true` in `scripts/agent-preview-browser.js` so `volumeFog` renders without falling back to WebGL2 (#4644).
+- Fixed WebGPU `resolveCoplanar` depth-layer mismatches for `tag: 'water'` vertex streams (`@location(6)`), extended `waterReflection` and `environment.puddles` frame bind-group layouts, and base frame bind-group binding in `WebGpuGlassExits.draw` (#4645).
+- Fixed glass screen-space depth marching (`src/glaze-webgpu-refraction.js`, `src/glaze-webgpu-liquid.js`, `src/glass-depth-march.js`) so foreground occluders sitting in front of the refracted ray are skipped instead of wrapping across curved bevels (#4646).
+
 ## 0.32.0
 
 ### Highlights
