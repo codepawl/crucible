@@ -84,6 +84,15 @@
   position: relative;
   z-index: 1;
 }
+.themed .cp-hero-backdrop {
+  inset-inline: 0;
+  transform: none;
+  inline-size: 100%;
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 0%, currentColor 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, currentColor 0%, currentColor 68%, transparent 100%);
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
 .themed .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 22px/1 var(--wordmark); letter-spacing: -0.035em; text-transform: lowercase; text-decoration: none; }
 .themed .brand picture { display: inline-flex; flex: none; }
 .themed .brand img { width: 20px; height: 20px; display: block; }
