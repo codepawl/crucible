@@ -40,8 +40,8 @@ test('site/index.html is a showcase landing page with only public destinations',
   assert.ok(homeHtml.includes(THEME_COLOR_META), 'index.html should include theme-color meta');
   assert.ok(homeHtml.includes(FONT_PRELOAD_META), 'index.html should preload Inter font');
   assert.ok(homeHtml.includes(ANALYTICS_SCRIPT_TAG), 'index.html should load /analytics.js');
-  const portfolioMatches = homeHtml.match(new RegExp(PORTFOLIO_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? [];
-  assert.equal(portfolioMatches.length, 2, 'index.html should link to Portfolio only in the desktop and mobile topbar');
+  const portfolioCount = homeHtml.split(PORTFOLIO_URL).length - 1;
+  assert.equal(portfolioCount, 2, 'index.html should link to Portfolio only in the desktop and mobile topbar');
   assert.ok(!homeHtml.includes('Nguyễn Xuân An'), 'index.html must not put personal name on the Crucible page');
   assert.ok(!homeHtml.includes('Open to remote AI'), 'index.html must not put recruiter banners on the Crucible page');
   assertPublicHosts(homeHtml);

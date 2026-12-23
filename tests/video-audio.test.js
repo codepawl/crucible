@@ -26,10 +26,12 @@ line two`;
   assert.equal(activeSubtitleCue(cues, 1.2), 'Hello world');
   assert.equal(activeSubtitleCue(cues, 3.0), 'Second caption line two');
 
-  const vtt = `WEBVTT\n\n00:01.000 --> 00:02.500\n<b>Clean</b> VTT cue`;
+  const vtt = `WEBVTT\n\n00:01.000 --> 00:02.500\n<b>Clean</b> VTT cue\n\n00:03.000 --> 00:04.000\n<scr<script>ipt>Safe</script> cue`;
   const vttCues = parseSubtitles(vtt);
-  assert.equal(vttCues.length, 1);
+  assert.equal(vttCues.length, 2);
   assert.equal(vttCues[0].text, 'Clean VTT cue');
+  assert.ok(!vttCues[1].text.includes('<script'), `expected nested tags stripped, got ${vttCues[1].text}`);
+  assert.equal(vttCues[1].text, 'Safe cue');
 });
 
 test('detectBeats locates periodic pulse transients and estimates BPM cleanly', () => {

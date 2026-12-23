@@ -67,7 +67,7 @@ function plantGarden(parts) {
         else if (part.label === 'bough') tint(0.41, 0.39, 0.26);
         else if (part.label === 'niwaki') tint(0.67, 0.63, 0.53);
         else tint(0.65, 0.7, 0.8);
-      } else if (/^cedar|low-pine/.test(part.label)) {
+      } else if (part.label?.startsWith('cedar') || part.label?.startsWith('low-pine')) {
         tint(1.29, 1.31, 0.87);
         material.emission = 0.0017;
         material.emissiveColor = [0.59, 1, 0.33];

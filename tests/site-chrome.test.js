@@ -47,9 +47,10 @@ test('the footer lists every public page and stays CodePawl-branded without lice
   assert.ok(!footer.includes('/pricing'), 'the engine footer has no Pricing link');
   assert.ok(!footer.includes('/licensing'), 'the engine footer has no Licensing link');
   assertPublicHosts(footer);
+  const footerHrefs = [...footer.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(!footer.includes(PORTFOLIO_URL), 'the footer must not carry the personal portfolio link');
-  assert.ok(footer.includes('https://codepawl.com/benchmarks/one-brick'), 'One Brick link is missing from the footer');
-  assert.ok(footer.includes('https://www.linkedin.com/company/codepawl/'), 'CodePawl LinkedIn link is missing from the footer');
+  assert.ok(footerHrefs.includes('https://codepawl.com/benchmarks/one-brick'), 'One Brick link is missing from the footer');
+  assert.ok(footerHrefs.includes('https://www.linkedin.com/company/codepawl/'), 'CodePawl LinkedIn link is missing from the footer');
 });
 
 test('full-screen viewer pages carry the top bar and no footer', () => {

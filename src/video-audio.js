@@ -17,6 +17,16 @@ function parseTimestamp(text) {
   return NaN;
 }
 
+function stripSubtitleTags(rawText) {
+  let cleaned = rawText;
+  let previous;
+  do {
+    previous = cleaned;
+    cleaned = cleaned.replace(/<[^<>]+>/g, '');
+  } while (cleaned !== previous);
+  return cleaned.trim();
+}
+
 export function parseSubtitles(sourceText) {
   const normalized = String(sourceText ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
   if (!normalized) return [];
@@ -34,7 +44,7 @@ export function parseSubtitles(sourceText) {
     const endToken = arrowParts[1].trim().split(/\s+/)[0];
     const end = parseTimestamp(endToken);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
-    const text = lines.slice(timingIndex + 1).join(' ').replace(/<[^>]+>/g, '').trim();
+    const text = stripSubtitleTags(lines.slice(timingIndex + 1).join(' '));
     if (text) cues.push({ index: cues.length + 1, start, end, text });
   }
   return cues;

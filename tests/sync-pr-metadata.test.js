@@ -281,6 +281,24 @@ test('an opened issue event still makes no pull request lookup', async () => {
   assert.equal(calls.some((call) => call.path === '/graphql' || call.path.startsWith('/search')), false);
 });
 
+test('an issues event fired for a pull request is ignored without calling GitHub APIs', async () => {
+  const payload = labeledIssuePayload('labeled');
+  payload.issue.pull_request = { url: 'https://api.github.com/repos/codepawl/crucible/pulls/4655' };
+  let fetchCalls = 0;
+  const plan = await syncMetadata({
+    eventName: 'issues',
+    payload,
+    repository: 'codepawl/crucible',
+    token: 'test-token',
+    fetchImplementation: async () => {
+      fetchCalls += 1;
+      throw new Error('fetch should not be called');
+    },
+  });
+  assert.deepEqual(plan, { addLabels: [], addAssignees: [] });
+  assert.equal(fetchCalls, 0);
+});
+
 const workflowText =readFileSync(new URL('../.github/workflows/sync-pr-metadata.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('the workflow never checks out pull request code and holds exactly the agreed permissions', () => {

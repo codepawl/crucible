@@ -98,7 +98,7 @@ function planIssue(payload) {
   requireItemNumber(issue, 'payload.issue');
   requireArrayField(issue, 'assignees', 'payload.issue');
   const plan = { addLabels: [], addAssignees: [] };
-  if (ISSUE_ACTIONS_THAT_PROPAGATE.has(payload.action)) {
+  if (issue.pull_request || ISSUE_ACTIONS_THAT_PROPAGATE.has(payload.action)) {
     return plan;
   }
   if (issue.assignees.length > 0 || isOpenForNewcomers(issue)) {
@@ -300,6 +300,9 @@ export async function syncMetadata({ eventName, payload, repository, token, fetc
     throw new Error(`GITHUB_REPOSITORY must look like owner/name; got ${JSON.stringify(repository)}.`);
   }
   requireObject(payload, 'payload');
+  if (eventName === ISSUE_EVENT && payload.issue?.pull_request) {
+    return { addLabels: [], addAssignees: [] };
+  }
   const client = createGitHubClient({ token, fetchImplementation, apiUrl });
   const isPullRequest = eventName === PULL_REQUEST_EVENT && payload.pull_request;
   const linkedIssue = isPullRequest ? await findLinkedIssue(client, repository, payload) : undefined;

@@ -243,3 +243,9 @@ test('a --gates-only run keeps its logs and site build apart from a full run in 
   assert.notEqual(gatesOnlyLogs, fullLogs);
   assert.match(gatesOnlyLogs.replace(/\\/g, '/'), /artifacts\/preflight\/gates-only-42$/);
 });
+
+test('manualChecksFor matches backend parity for render modules and shader files anywhere', () => {
+  for (const path of ['src/glaze-webgpu.js', 'src/fog-shader.js']) {
+    assert.ok(manualChecksFor([path]).some(check => check.command === 'npm run parity:backends'), path);
+  }
+});
