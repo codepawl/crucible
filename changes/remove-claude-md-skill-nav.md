@@ -1,0 +1,1 @@
+- Restore the retopology and baking reading-map link in the `build-crucible-scene` mesh modeling reference and drop legacy `CLAUDE.md`
