@@ -81,7 +81,66 @@ export function blankComments(source) {
   return output;
 }
 
-const TOKEN_PATTERN = /[A-Za-z_][A-Za-z0-9_]*|0[xX][0-9a-fA-F]+[uU]?|(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?|\d+[eE][+-]?\d+[fF]?|\d+[uU]?|<<=|>>=|\+\+|--|<=|>=|==|!=|&&|\|\||\^\^|<<|>>|[+\-*/%&|^]=|[(){}[\];,.:?+\-*/%&|^~!<>=]/y;
+const TOKEN_PATTERN = /[A-Za-z_][A-Za-z0-9_]*|<<=|>>=|\+\+|--|<=|>=|==|!=|&&|\|\||\^\^|<<|>>|[+\-*/%&|^]=|[(){}[\];,.:?+\-*/%&|^~!<>=]/y;
+
+function isAsciiDigit(character) {
+  return character >= '0' && character <= '9';
+}
+
+function isHexDigit(character) {
+  return isAsciiDigit(character) || (character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F');
+}
+
+function scanExponent(text, startIndex) {
+  const marker = text[startIndex];
+  if (marker !== 'e' && marker !== 'E') return startIndex;
+  let cursor = startIndex + 1;
+  if (text[cursor] === '+' || text[cursor] === '-') cursor++;
+  const digitsStart = cursor;
+  while (cursor < text.length && isAsciiDigit(text[cursor])) cursor++;
+  return cursor > digitsStart ? cursor : startIndex;
+}
+
+function scanNumberToken(text, startIndex) {
+  let cursor = startIndex;
+  if (text[cursor] === '0' && (text[cursor + 1] === 'x' || text[cursor + 1] === 'X') && isHexDigit(text[cursor + 2])) {
+    cursor += 2;
+    while (cursor < text.length && isHexDigit(text[cursor])) cursor++;
+    let kind = 'int';
+    if (text[cursor] === 'u' || text[cursor] === 'U') {
+      kind = 'uint';
+      cursor++;
+    }
+    return { raw: text.slice(startIndex, cursor), kind, nextIndex: cursor };
+  }
+  if (text[cursor] === '.') {
+    cursor++;
+    while (cursor < text.length && isAsciiDigit(text[cursor])) cursor++;
+    cursor = scanExponent(text, cursor);
+    if (text[cursor] === 'f' || text[cursor] === 'F') cursor++;
+    return { raw: text.slice(startIndex, cursor), kind: 'float', nextIndex: cursor };
+  }
+  while (cursor < text.length && isAsciiDigit(text[cursor])) cursor++;
+  if (text[cursor] === '.') {
+    cursor++;
+    while (cursor < text.length && isAsciiDigit(text[cursor])) cursor++;
+    cursor = scanExponent(text, cursor);
+    if (text[cursor] === 'f' || text[cursor] === 'F') cursor++;
+    return { raw: text.slice(startIndex, cursor), kind: 'float', nextIndex: cursor };
+  }
+  const afterExponent = scanExponent(text, cursor);
+  if (afterExponent > cursor) {
+    cursor = afterExponent;
+    if (text[cursor] === 'f' || text[cursor] === 'F') cursor++;
+    return { raw: text.slice(startIndex, cursor), kind: 'float', nextIndex: cursor };
+  }
+  let kind = 'int';
+  if (text[cursor] === 'u' || text[cursor] === 'U') {
+    kind = 'uint';
+    cursor++;
+  }
+  return { raw: text.slice(startIndex, cursor), kind, nextIndex: cursor };
+}
 
 export function tokenize(text) {
   const tokens = [];
@@ -92,18 +151,18 @@ export function tokenize(text) {
       index++;
       continue;
     }
+    if (isAsciiDigit(character) || (character === '.' && isAsciiDigit(text[index + 1]))) {
+      const { raw, kind, nextIndex } = scanNumberToken(text, index);
+      tokens.push({ kind, text: raw, index, position: positionOf(text, index) });
+      index = nextIndex;
+      continue;
+    }
     TOKEN_PATTERN.lastIndex = index;
     const match = TOKEN_PATTERN.exec(text);
     if (!match) throw new TranslateError(`unexpected character "${character}"`, positionOf(text, index));
     const raw = match[0];
     let kind = 'punct';
     if (/^[A-Za-z_]/.test(raw)) kind = raw === 'true' || raw === 'false' ? 'bool' : 'ident';
-    else if (/^0[xX]/.test(raw)) kind = /[uU]$/.test(raw) ? 'uint' : 'int';
-    else if (/^\d|\.\d/.test(raw)) {
-      if (/[.eEfF]/.test(raw)) kind = 'float';
-      else if (/[uU]$/.test(raw)) kind = 'uint';
-      else kind = 'int';
-    }
     tokens.push({ kind, text: raw, index, position: positionOf(text, index) });
     index = TOKEN_PATTERN.lastIndex;
   }

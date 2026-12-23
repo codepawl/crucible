@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { tokenize } from '../src/glaze-webgpu-glsl-parser.js';
 import { translateGlslSnippetToWgsl } from '../src/glaze-webgpu-glsl-to-wgsl.js';
 
 test('translates 4-arg and 5-arg materialHook with inout pointers, discard, helpers, and uniforms', () => {
@@ -301,4 +302,32 @@ test('fails closed with line and column numbers on unsupported or invalid GLSL',
     assert.equal(result.ok, false, `${label} should fail closed`);
     assert.match(result.reason, pattern, label);
   }
+});
+
+test('tokenize scans numeric literals linearly without backtracking', () => {
+  const tokens = tokenize('0x1f 0XFFu 0 42u .5 1. 1.25e-3f 2e4 0x 1e+');
+  assert.deepEqual(
+    tokens.slice(0, -1).map((token) => [token.kind, token.text]),
+    [
+      ['int', '0x1f'],
+      ['uint', '0XFFu'],
+      ['int', '0'],
+      ['uint', '42u'],
+      ['float', '.5'],
+      ['float', '1.'],
+      ['float', '1.25e-3f'],
+      ['float', '2e4'],
+      ['int', '0'],
+      ['ident', 'x'],
+      ['int', '1'],
+      ['ident', 'e'],
+      ['punct', '+'],
+    ],
+  );
+  const longZeros = '0'.repeat(4000);
+  const start = performance.now();
+  const longTokens = tokenize(longZeros);
+  assert.equal(longTokens[0].kind, 'int');
+  assert.equal(longTokens[0].text.length, 4000);
+  assert.ok(performance.now() - start < 200, 'tokenizing 4000 digits should stay fast');
 });

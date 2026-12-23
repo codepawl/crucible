@@ -10,7 +10,7 @@ test('depth modes draw intersecting films, high opaque ranks and GPU crowd poses
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
     headless: true,
-    args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl'],
+    args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-audio-output'],
   });
   try {
     const page = await browser.newPage();
