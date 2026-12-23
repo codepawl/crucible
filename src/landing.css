@@ -390,6 +390,9 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   /* The section, its band and the card each pad the install command; trimming the card and the code keeps the scoped
      package name and its version on one line in the phone install card. */
   .landing .setup-card { padding: 18px 16px; }
+  .landing .managers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; width: 100%; }
+  .landing .managers button { justify-content: center; width: 100%; min-height: 36px; padding: 0 4px; gap: 4px; font-size: 11.5px; }
+  .landing .package-logo { width: 13px; height: 13px; }
   .landing .command code { padding-inline: 8px; font-size: 11.5px; }
   .landing .frame .poster { height: 36%; }
   .landing .pin { grid-template-rows: minmax(0, 36%) minmax(0, 1fr); }
@@ -404,6 +407,14 @@ html:has(.landing) { scroll-padding-top: calc(var(--nav-height, 64px) + 16px); }
   .landing .callout p.tools { font-size: 11px; }
   .landing .callout.aside { top: 250px; bottom: auto; width: min(162px, 42%); }
   .landing .callout.aside p.tools { font-size: 10px; white-space: nowrap; }
+}
+@media (max-width: 420px) {
+  .landing .hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .landing .hero-actions > .button { width: 100%; }
+  .landing .hero-actions > .button:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 350px) {
+  .landing .managers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-height: 620px) and (min-width: 821px) {
   .landing .beat { gap: 10px; }

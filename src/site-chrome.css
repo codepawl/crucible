@@ -98,7 +98,8 @@
 .themed .nav-menu summary:focus-visible { outline: 2px solid var(--site-focus); outline-offset: 2px; }
 .themed .nav-menu .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; }
 .themed .nav-menu-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.themed .nav-menu-panel { position: absolute; top: calc(100% - 4px); right: 12px; min-width: 200px; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-surface-elevated); box-shadow: var(--glass-shadow); }
+.themed .nav-menu:not([open]) .nav-menu-panel { display: none; }
+.themed .nav-menu-panel { position: fixed; top: 60px; right: 12px; width: min(220px, calc(100vw - 24px)); min-width: 0; z-index: 60; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-surface-elevated); box-shadow: var(--glass-shadow); }
 .themed .nav-links .nav-menu .nav-menu-panel a { min-height: 44px; padding: 0 12px; border-radius: 8px; justify-content: flex-start; color: var(--site-text); }
 .themed .nav-links .nav-menu .nav-menu-panel a:hover { opacity: 1; background: var(--site-row-hover); }
 .themed .nav-links .nav-menu .nav-menu-panel a[aria-current] { text-decoration: none; font-weight: 500; background: var(--site-row-active); }
