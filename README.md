@@ -7,17 +7,16 @@
   </a>
 </p>
 
-<h3 align="center">An open optimized 3D engine and MCP server for AI agents</h3>
+<h3 align="center">An open optimized 3D engine for web and AI workflows</h3>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@codepawlhq/crucible"><img alt="npm version" src="https://img.shields.io/npm/v/@codepawlhq/crucible?style=flat-square&label=npm&color=4f4e5a&labelColor=2a282d"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4f4e5a?style=flat-square&labelColor=2a282d"></a>
   <img alt="Node.js 20.19 or later" src="https://img.shields.io/badge/node-%E2%89%A520.19-4f4e5a?style=flat-square&labelColor=2a282d">
-  <img alt="MCP server for agents" src="https://img.shields.io/badge/agents-MCP%20server-4f4e5a?style=flat-square&labelColor=2a282d">
 </p>
 
 <p align="center">
-  <a href="https://crucible.codepawl.com">Showcase</a>
+  <a href="https://crucible.codepawl.com">Home</a>
   <a href="https://crucible.codepawl.com/docs">Docs</a>
   <a href="https://crucible.codepawl.com/showcase">Showcase</a>
   <a href="https://crucible.codepawl.com/llms.txt">Guide for agents</a>
@@ -193,16 +192,26 @@ Questions and ideas go in [Discussions](https://github.com/codepawl/crucible/dis
 
 Used Crucible? Answer the [two-minute feedback survey](https://github.com/codepawl/crucible/issues/new?template=feedback.yml). Most answers are choices.
 
+<!-- CODEPAWL-SPONSORS:START -->
 ## Sponsors
 
-Crucible is free and MIT licensed. [Sponsors](https://github.com/sponsors/codepawl) pay for GPU time, test hardware and the hours that go into it.
-Company sponsors get their logo here from $100 a month.
+Crucible and the rest of the CodePawl ecosystem stay free under permissive licenses. Sponsors fund GPU compute, hardware testing, and engineering time across GitHub, Hugging Face, and web.
+
+<p align="center">
+  <a href="https://codepawl.com/sponsorship-deck.pdf">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codepawl/.github/main/sponsors/ecosystem-sponsors-dark.svg">
+      <img alt="CodePawl Ecosystem Sponsors" src="https://raw.githubusercontent.com/codepawl/.github/main/sponsors/ecosystem-sponsors.svg" width="840">
+    </picture>
+  </a>
+</p>
+
+Company sponsorships start at $100/month across all active CodePawl repos and 30 Hugging Face datasets. [View the sponsorship deck (PDF)](https://codepawl.com/sponsorship-deck.pdf) or [sponsor on GitHub](https://github.com/sponsors/codepawl).
 
 [![Infistar](https://raw.githubusercontent.com/codepawl/crucible/main/docs/sponsors/infistar-banner.png)](https://www.infistar.cc/register?aff=CRUCIBLE&ref_source=link)
 
 **[Infistar](https://www.infistar.cc/register?aff=CRUCIBLE&ref_source=link)** provides an OpenAI-compatible multi-model API endpoint (`https://infistar.ai/v1`) for running 200+ models from one key with Crucible MCP agents. New Crucible users get ¥5 free credit through the referral link above.
-
-[![Sponsor CodePawl](https://img.shields.io/badge/Sponsor-CodePawl-4f4e5a?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=2a282d)](https://github.com/sponsors/codepawl)
+<!-- CODEPAWL-SPONSORS:END -->
 
 ## Credits
 
