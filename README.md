@@ -39,7 +39,7 @@
   <a href="https://crucible.codepawl.com/showcase?scene=port"><img src="https://crucible.codepawl.com/previews/feature-port-sweep.webp" alt="Sunset camera sweep over the container port showcase with quay cranes, ship stacks and water reflections" width="32%"></a>
 </p>
 
-Crucible is an open-source WebGL2 and WebGPU 3D engine with an MCP server for AI agents and an open `.cru` scene and video format. The agent builds a live scene, directs multi-shot 3D and 2D motion, and draws it with Glaze (the realtime rasterizer). It reviews the result from several angles and exports a PNG, MP4 or GLB. Maintained by [Nguyễn Xuân An](https://an.codepawl.com/) on a twice-weekly cadence as an open portfolio project.
+Crucible is an open-source WebGL2 and WebGPU 3D engine with an MCP server for AI agents and an open `.cru` scene and video format. The agent builds a live scene, directs multi-shot 3D and 2D motion, and draws it with Glaze (the realtime rasterizer). It reviews the result from several angles and exports a PNG, MP4 or GLB. Maintained weekly by [Nguyễn Xuân An](https://an.codepawl.com/) as an open portfolio project.
 
 ## Two ways in
 
